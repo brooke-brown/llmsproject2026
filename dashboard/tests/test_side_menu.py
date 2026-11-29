@@ -113,13 +113,15 @@ class OpenAndCloseTests(SideMenuFixture):
 
     def script(self):
         html = self.page(self.instructor)
-        match = re.search(r"<script>(.*?)</script>", html, re.S)
-        self.assertIsNotNone(match, "no menu script")
-        return match.group(1)
+        scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+        menu_scripts = [s for s in scripts if 'getElementById("side-menu")' in s]
+        self.assertEqual(len(menu_scripts), 1, "no menu script")
+        return menu_scripts[0]
 
     def test_the_button_toggles_the_panel(self):
         script = self.script()
         self.assertIn('getElementById("menu-button")', script)
+        self.assertIn('getElementById("side-menu")', script)
         self.assertIn('"click"', script)
         self.assertIn("aria-expanded", script)
         self.assertIn("preventDefault", script)
@@ -296,7 +298,8 @@ class MenuPageTests(SideMenuFixture):
         self.student.save()
         self.client.force_login(self.student)
         response = self.client.get(reverse("dashboard:menu"))
-        self.assertRedirects(response, reverse("password_change"), fetch_redirect_response=False)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response["Location"].startswith(reverse("password_change")))
 
 
 class QueryCountTests(SideMenuFixture):

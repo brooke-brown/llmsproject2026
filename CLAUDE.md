@@ -127,6 +127,8 @@ Each item is a GitHub issue. Read the issue before starting; it has the acceptan
 
 **Setup at scale:** CSV import of teams and students (#126, built: instructors upload on the project's edit page, preview, then confirm), and generating temporary passwords in bulk (#127, built: the project's edit page downloads a CSV once, never stored).
 
+**Side menu (US-56, #174):** built. The header's ☰ Menu button opens a panel listing staff courses and their projects (Overview for all staff; Edit project and Import teams and students for instructors), My projects for students, then Change password and Log out. Its links are in `dashboard/_menu_links.html`, fed by `nav_menu_courses` from `dashboard.context.navigation` in a fixed two queries; `/menu/` shows the same links without JavaScript. US-57 to US-60 add their links there. Tests that check a whole page for a course or project name should check `main_html(response)` instead.
+
 **Student side:** student logins (#102, #106: built, with instructors setting temporary passwords on the team page), the student home (#107), flag disputes (#108, #109, with the `FlagDispute` model already built), offline contributions (#104, #110–#112) and peer evaluations (#105, #113–#115). Built so far:
 - Disputes (US-32): instructors see disputes on the team page and keep or withdraw the flag. A withdrawn flag no longer counts toward a team being flagged; teams with an open dispute sort right after flagged ones.
 - Opening a peer evaluation (US-36): instructors open, re-time, close and delete evaluations in the Peer evaluations panel on "Edit project". One per project can be open at a time; it's open while now is before `closes_at`, and one with ratings can't be deleted. Logic is in `peereval/services.py`.
