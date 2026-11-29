@@ -63,6 +63,8 @@ class ProjectSetupTests(SimpleTestCase):
         self.assertTrue(manage_py.exists(), "manage.py is missing from the repo root")
 
         env = {k: v for k, v in os.environ.items() if k != "DJANGO_SETTINGS_MODULE"}
+        # As local development runs it: without a secret key, only debug lets it start (T-22).
+        env["DJANGO_DEBUG"] = "1"
         result = subprocess.run(
             [sys.executable, str(manage_py), "check"],
             cwd=REPO_ROOT,
