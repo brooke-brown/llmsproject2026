@@ -1,0 +1,319 @@
+"""Tests for US-56 (#174): a side menu, opened from a menu button, on every page.
+
+Every name here is made up. Pages are fetched through the real test client. The menu's
+JavaScript can't run here, so those criteria are checked against the markup and script it
+ships with; the no-JavaScript page is checked for real.
+"""
+
+import re
+
+from django.db import connection
+from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+
+from core.models import Course, Enrollment, Project, Team, TeamMembership
+
+from .test_course_overview import enroll, make_user
+
+Role = Enrollment.Role
+
+
+def overview(project):
+    return reverse("dashboard:course_overview", args=[project.course_id]) + f"#project-{project.id}"
+
+
+def edit(project):
+    return reverse("dashboard:project_setup", args=[project.id])
+
+
+def import_page(project):
+    return reverse("dashboard:team_import", args=[project.id])
+
+
+class SideMenuFixture(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.course = Course.objects.create(name="CS 4501, Fall 2026")
+        cls.project = Project.objects.create(course=cls.course, name="Project One")
+        cls.second_project = Project.objects.create(course=cls.course, name="Project Two")
+        cls.team = Team.objects.create(project=cls.project, name="Team Alpha")
+
+        cls.instructor = make_user("sample-instructor", "Iris", "Instructor")
+        enroll(cls.instructor, cls.course, Role.INSTRUCTOR)
+        cls.ta = make_user("sample-ta", "Tess", "Assistant")
+        enroll(cls.ta, cls.course, Role.TA)
+        cls.student = make_user("sample-student", "Grace", "Example")
+        enroll(cls.student, cls.course, Role.STUDENT)
+        TeamMembership.objects.create(user=cls.student, team=cls.team)
+
+        # A course the users above have nothing to do with.
+        cls.other_course = Course.objects.create(name="CS 3240, Fall 2026")
+        cls.other_project = Project.objects.create(course=cls.other_course, name="Other Project")
+
+    def page(self, user, url=None):
+        self.client.force_login(user)
+        response = self.client.get(url or reverse("dashboard:home"), follow=True)
+        self.assertEqual(response.status_code, 200)
+        return response.content.decode()
+
+    def panel(self, user, url=None):
+        html = self.page(user, url)
+        match = re.search(r'<nav[^>]*id="side-menu".*?</nav>', html, re.S)
+        self.assertIsNotNone(match, "no side menu panel")
+        return match.group(0)
+
+    def button(self, html):
+        match = re.search(r'<a[^>]*id="menu-button".*?</a>', html, re.S)
+        self.assertIsNotNone(match, "no menu button")
+        return match.group(0)
+
+
+class MenuButtonTests(SideMenuFixture):
+    def test_every_page_has_a_menu_button_labelled_menu_at_the_left_of_the_header(self):
+        pages = [
+            (self.instructor, reverse("dashboard:course_overview", args=[self.course.id])),
+            (self.instructor, reverse("dashboard:team", args=[self.team.id])),
+            (self.instructor, edit(self.project)),
+            (self.ta, reverse("dashboard:course_overview", args=[self.course.id])),
+            (self.student, reverse("dashboard:student_home")),
+            (self.instructor, reverse("password_change")),
+        ]
+        for user, url in pages:
+            html = self.page(user, url)
+            header = re.search(r'<header class="top">.*?</header>', html, re.S).group(0)
+            button = self.button(header)
+            self.assertIn("☰", button, url)
+            self.assertIn("Menu", button, url)
+            # It comes first in the bar, before the brand.
+            self.assertLess(header.index('id="menu-button"'), header.index('class="brand"'), url)
+
+    def test_the_button_controls_the_panel_and_starts_closed(self):
+        html = self.page(self.instructor)
+        button = self.button(html)
+        self.assertIn('aria-controls="side-menu"', button)
+        self.assertIn('aria-expanded="false"', button)
+        panel_tag = re.search(r'<nav[^>]*id="side-menu"[^>]*>', html).group(0)
+        self.assertIn("hidden", panel_tag)
+        self.assertIn('aria-label="Menu"', panel_tag)
+
+    def test_without_javascript_the_button_links_to_a_page_with_the_same_links(self):
+        button = self.button(self.page(self.instructor))
+        self.assertIn(f'href="{reverse("dashboard:menu")}"', button)
+
+    def test_the_login_page_has_no_menu_button(self):
+        html = self.client.get(reverse("login")).content.decode()
+        self.assertNotIn('id="menu-button"', html)
+        self.assertNotIn('id="side-menu"', html)
+
+
+class OpenAndCloseTests(SideMenuFixture):
+    """The script can't run in the test client, so these check that it handles each way of
+    opening and closing the menu."""
+
+    def script(self):
+        html = self.page(self.instructor)
+        match = re.search(r"<script>(.*?)</script>", html, re.S)
+        self.assertIsNotNone(match, "no menu script")
+        return match.group(1)
+
+    def test_the_button_toggles_the_panel(self):
+        script = self.script()
+        self.assertIn('getElementById("menu-button")', script)
+        self.assertIn('"click"', script)
+        self.assertIn("aria-expanded", script)
+        self.assertIn("preventDefault", script)
+
+    def test_clicking_outside_or_pressing_escape_closes_it(self):
+        script = self.script()
+        self.assertIn('"Escape"', script)
+        self.assertIn('document.addEventListener("click"', script)
+        self.assertIn(".contains(", script)
+
+    def test_opening_moves_focus_into_the_panel_and_closing_returns_it_to_the_button(self):
+        script = self.script()
+        self.assertIn("panel.querySelector", script)
+        self.assertIn("button.focus()", script)
+
+    def test_the_panel_slides_in_from_the_left(self):
+        html = self.page(self.instructor)
+        rule = re.search(r"\.side-menu \{[^}]*\}", html).group(0)
+        self.assertIn("left: 0", rule)
+        self.assertIn("transform", html[html.index(".side-menu"):])
+
+    def test_at_phone_width_it_covers_most_of_the_screen(self):
+        html = self.page(self.instructor)
+        rule = re.search(r"\.side-menu \{[^}]*\}", html).group(0)
+        self.assertRegex(rule, r"width: min\(\d+px, (8[5-9]|9\d)vw\)")
+
+
+class InstructorMenuTests(SideMenuFixture):
+    def test_lists_my_courses_and_under_each_its_projects(self):
+        panel = self.panel(self.instructor)
+        self.assertIn(">Courses<", panel)
+        self.assertIn("CS 4501, Fall 2026", panel)
+        self.assertLess(panel.index("Project One"), panel.index("Project Two"))
+        self.assertLess(panel.index("CS 4501, Fall 2026"), panel.index("Project One"))
+
+    def test_each_project_has_overview_edit_and_import_links(self):
+        panel = self.panel(self.instructor)
+        for project in (self.project, self.second_project):
+            self.assertIn(f'href="{overview(project)}"', panel)
+            self.assertIn(f'href="{edit(project)}"', panel)
+            self.assertIn(f'href="{import_page(project)}"', panel)
+        self.assertIn(">Overview<", panel)
+        self.assertIn(">Edit project<", panel)
+        self.assertIn(">Import teams and students<", panel)
+
+    def test_each_course_name_links_to_its_overview(self):
+        panel = self.panel(self.instructor)
+        self.assertIn(f'href="{reverse("dashboard:course_overview", args=[self.course.id])}"', panel)
+
+    def test_courses_i_am_not_in_are_not_listed(self):
+        panel = self.panel(self.instructor)
+        self.assertNotIn("CS 3240", panel)
+        self.assertNotIn("Other Project", panel)
+
+    def test_a_course_with_no_projects_still_appears(self):
+        empty = Course.objects.create(name="CS 2100, Spring 2027")
+        enroll(self.instructor, empty, Role.INSTRUCTOR)
+        self.assertIn("CS 2100, Spring 2027", self.panel(self.instructor))
+
+    def test_courses_are_in_name_order(self):
+        earlier = Course.objects.create(name="CS 1110, Fall 2026")
+        enroll(self.instructor, earlier, Role.INSTRUCTOR)
+        panel = self.panel(self.instructor)
+        self.assertLess(panel.index("CS 1110"), panel.index("CS 4501"))
+
+    def test_staff_links_are_for_my_role_in_each_course(self):
+        # Instructor here, TA there: edit links only where they're the instructor.
+        ta_course = Course.objects.create(name="CS 2150, Fall 2026")
+        ta_project = Project.objects.create(course=ta_course, name="TA Project")
+        enroll(self.instructor, ta_course, Role.TA)
+        panel = self.panel(self.instructor)
+        self.assertIn(f'href="{overview(ta_project)}"', panel)
+        self.assertNotIn(f'href="{edit(ta_project)}"', panel)
+        self.assertNotIn(f'href="{import_page(ta_project)}"', panel)
+        self.assertIn(f'href="{edit(self.project)}"', panel)
+
+
+class OtherRolesMenuTests(SideMenuFixture):
+    def test_tas_see_their_courses_and_projects_without_edit_or_import_links(self):
+        panel = self.panel(self.ta)
+        self.assertIn("CS 4501, Fall 2026", panel)
+        self.assertIn(f'href="{overview(self.project)}"', panel)
+        self.assertNotIn(f'href="{edit(self.project)}"', panel)
+        self.assertNotIn(f'href="{import_page(self.project)}"', panel)
+        self.assertNotIn("Edit project", panel)
+        self.assertNotIn("Import teams and students", panel)
+
+    def test_students_see_my_projects_and_nothing_else(self):
+        panel = self.panel(self.student, reverse("dashboard:student_home"))
+        self.assertIn(f'href="{reverse("dashboard:student_home")}"', panel)
+        self.assertIn(">My projects<", panel)
+        self.assertNotIn(">Courses<", panel)
+        self.assertNotIn("CS 4501", panel)
+        self.assertNotIn("Project One", panel)
+        self.assertNotIn(">Overview<", panel)
+
+    def test_someone_who_is_staff_in_one_course_and_a_student_in_another_sees_both(self):
+        both = make_user("sample-both", "Bea", "Both")
+        enroll(both, self.course, Role.TA)
+        enroll(both, self.other_course, Role.STUDENT)
+        panel = self.panel(both)
+        self.assertIn("CS 4501, Fall 2026", panel)
+        self.assertIn(">My projects<", panel)
+        # Their student course is reached through My projects, not listed as a staff course.
+        self.assertNotIn("CS 3240", panel)
+
+    def test_a_user_who_must_change_their_password_sees_no_menu_button(self):
+        self.student.must_change_password = True
+        self.student.save()
+        html = self.page(self.student, reverse("password_change"))
+        self.assertNotIn('id="menu-button"', html)
+        self.assertNotIn('id="side-menu"', html)
+
+
+class MenuFooterTests(SideMenuFixture):
+    def test_every_user_sees_change_password_and_log_out_at_the_bottom(self):
+        cases = [
+            (self.instructor, None),
+            (self.ta, None),
+            (self.student, reverse("dashboard:student_home")),
+        ]
+        for user, url in cases:
+            panel = self.panel(user, url)
+            change = panel.index(f'href="{reverse("password_change")}"')
+            log_out = panel.index("Log out")
+            self.assertLess(change, log_out, user)
+            # Nothing else comes after them.
+            last_link = max(m.start() for m in re.finditer(r"<a ", panel))
+            self.assertLessEqual(last_link, change, user)
+
+    def test_log_out_is_a_post_form_with_csrf(self):
+        panel = self.panel(self.instructor)
+        form = re.search(
+            r'<form[^>]*action="%s"[^>]*>.*?</form>' % reverse("logout"), panel, re.S
+        ).group(0)
+        self.assertIn('method="post"', form)
+        self.assertIn("csrfmiddlewaretoken", form)
+
+
+class MenuPageTests(SideMenuFixture):
+    """The page the button links to when JavaScript is off."""
+
+    def menu_page(self, user):
+        self.client.force_login(user)
+        response = self.client.get(reverse("dashboard:menu"))
+        self.assertEqual(response.status_code, 200)
+        return re.search(r"<main.*?</main>", response.content.decode(), re.S).group(0)
+
+    def test_it_lists_the_same_links_as_the_panel(self):
+        main = self.menu_page(self.instructor)
+        for project in (self.project, self.second_project):
+            self.assertIn(f'href="{overview(project)}"', main)
+            self.assertIn(f'href="{edit(project)}"', main)
+            self.assertIn(f'href="{import_page(project)}"', main)
+        self.assertIn(f'href="{reverse("password_change")}"', main)
+        self.assertIn("Log out", main)
+
+    def test_it_follows_the_same_role_rules(self):
+        ta_main = self.menu_page(self.ta)
+        self.assertIn(f'href="{overview(self.project)}"', ta_main)
+        self.assertNotIn(f'href="{edit(self.project)}"', ta_main)
+
+        student_main = self.menu_page(self.student)
+        self.assertIn(">My projects<", student_main)
+        self.assertNotIn("CS 4501", student_main)
+
+    def test_it_needs_a_login(self):
+        response = self.client.get(reverse("dashboard:menu"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response["Location"])
+
+    def test_a_user_who_must_change_their_password_is_sent_to_that_page(self):
+        self.student.must_change_password = True
+        self.student.save()
+        self.client.force_login(self.student)
+        response = self.client.get(reverse("dashboard:menu"))
+        self.assertRedirects(response, reverse("password_change"), fetch_redirect_response=False)
+
+
+class QueryCountTests(SideMenuFixture):
+    """The menu is on every page, so its cost mustn't grow with the number of courses or
+    projects."""
+
+    def count(self, user):
+        self.client.force_login(user)
+        with CaptureQueriesContext(connection) as queries:
+            self.client.get(reverse("dashboard:menu"))
+        return len(queries)
+
+    def test_more_courses_and_projects_add_no_queries(self):
+        before = self.count(self.instructor)
+        for n in range(3):
+            course = Course.objects.create(name=f"CS 9{n}00, Fall 2026")
+            enroll(self.instructor, course, Role.INSTRUCTOR if n % 2 else Role.TA)
+            for p in range(4):
+                Project.objects.create(course=course, name=f"Extra {n}.{p}")
+        self.assertEqual(self.count(self.instructor), before)
