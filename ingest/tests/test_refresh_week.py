@@ -165,19 +165,36 @@ class LaterRefreshTests(ActivityTestCase):
         self.ingest_activity(issues=[edited])
         self.assertEqual(self.saved(issue_id(1)).title, EDITED)
 
-    def test_a_refresh_of_a_later_week_updates_a_stored_reviews_state(self):
-        self.ingest_activity(pulls=[old_pull(fake_review(1, submitted=LAST_WEEK))], **PREVIOUS_WEEK)
-        dismissed = fake_review(1, state="DISMISSED", submitted=LAST_WEEK)
+
+
+class ReviewRefreshTests(ActivityTestCase):
+    """T-23 (#162): a dismissed or edited review is refreshed when its own week is refreshed.
+
+    PR listing stops at the first PR last updated before the week, and GitHub may not bump a
+    PR's updated date when a review is dismissed or edited. So a later week's refresh can
+    miss that change, and the week the review was submitted in picks it up.
+    """
+
+    def refresh_own_week(self, review):
+        self.ingest_activity(pulls=[old_pull(review)], **PREVIOUS_WEEK)
+
+    def test_refreshing_its_week_again_updates_a_stored_reviews_state(self):
+        self.refresh_own_week(fake_review(1, submitted=LAST_WEEK))
+        self.refresh_own_week(fake_review(1, state="DISMISSED", submitted=LAST_WEEK))
         # It's updated in place, and stays in the week it was submitted.
-        self.assert_ids(self.ingest_activity(pulls=[old_pull(dismissed)]))
         self.assertEqual(self.saved(review_id(1)).review_state, "DISMISSED")
         self.assertEqual(self.saved(review_id(1)).timestamp, LAST_WEEK)
 
-    def test_a_refresh_of_a_later_week_updates_a_stored_reviews_body(self):
-        self.ingest_activity(pulls=[old_pull(fake_review(1, submitted=LAST_WEEK))], **PREVIOUS_WEEK)
-        edited = fake_review(1, body=EDITED, submitted=LAST_WEEK)
-        self.ingest_activity(pulls=[old_pull(edited)])
+    def test_refreshing_its_week_again_updates_a_stored_reviews_body(self):
+        self.refresh_own_week(fake_review(1, submitted=LAST_WEEK))
+        self.refresh_own_week(fake_review(1, body=EDITED, submitted=LAST_WEEK))
         self.assertEqual(self.saved(review_id(1)).body, EDITED)
+
+    def test_a_later_weeks_refresh_leaves_a_review_on_a_pr_not_updated_since(self):
+        self.refresh_own_week(fake_review(1, submitted=LAST_WEEK))
+        dismissed = fake_review(1, state="DISMISSED", submitted=LAST_WEEK)
+        self.assert_ids(self.ingest_activity(pulls=[old_pull(dismissed)]))
+        self.assertEqual(self.saved(review_id(1)).review_state, "APPROVED")
 
 
 class ExistingSummaryTests(ActivityTestCase):

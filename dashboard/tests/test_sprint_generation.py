@@ -68,7 +68,8 @@ class SprintGenerationFixture(TestCase):
         clock = mock.patch("django.utils.timezone.now", return_value=NOW)
         clock.start()
         self.addCleanup(clock.stop)
-        self.ingest = self.patch("ingest.services.ingest", return_value=[])
+        self.ingest = self.patch("ingest.services.fetch")
+        self.save = self.patch("ingest.services.save")
         self.generate = self.patch("summaries.services.generate_sprint_summary")
         self.generate.side_effect = self.save_summary
         self.compute_flags = self.patch("dashboard.flags.compute_flags")
