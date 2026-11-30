@@ -1,0 +1,64 @@
+# T-25 (#164): run the full suite on every PR to main and every push to main.
+# The tests fake GitHub and the LLM, so this needs no secrets. The smoke test against the
+# real services is skipped here, and is run by hand (see "Smoke test" in the README).
+name: Tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  # A new push to a PR replaces its earlier run. Every push to main runs to the end.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Coverage follows the parallel test processes and writes one data file per process,
+      # which the next step combines. What it measures still comes from .coveragerc.
+      - name: Run the tests
+        shell: bash
+        run: |
+          coverage run --parallel-mode --concurrency=multiprocessing \
+            manage.py test --parallel 2>&1 | tee test-output.txt
+
+      # The new-test count compares against the commit this run is measured against:
+      # the PR's base, or the previous tip of main for a push.
+      - name: Check out the base commit
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          git fetch --quiet --depth=1 origin "$BASE_SHA"
+          git worktree add --quiet "$RUNNER_TEMP/base" "$BASE_SHA"
+
+      - name: Test metrics
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          # Settings only use their development key in debug or `manage.py test` runs.
+          DJANGO_DEBUG: "1"
+        run: |
+          coverage combine --quiet
+          coverage json -q -o coverage.json
+          python manage.py test_metrics --log test-output.txt --base-dir "$RUNNER_TEMP/base" \
+            | tee -a "$GITHUB_STEP_SUMMARY"

@@ -143,3 +143,10 @@ class CountTestsTests(SimpleTestCase):
                 "    def test_b(self): raise SystemExit('ran')\n"
             )
             self.assertEqual(count_tests(project, settings_module="countme.settings"), 2)
+
+    def test_a_checkout_that_wont_load_is_an_error(self):
+        from core.management.commands.test_metrics import count_tests
+
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesMessage(CommandError, "Couldn't count the tests"):
+                count_tests(directory, settings_module="no_such_settings")

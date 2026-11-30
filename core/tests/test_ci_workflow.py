@@ -40,7 +40,7 @@ class WorkflowTests(SimpleTestCase):
             self.assertNotIn(option, self.text)
 
     def test_needs_no_secrets(self):
-        self.assertNotIn("secrets.", self.text)
+        self.assertNotRegex(self.text, r"\bsecrets\.\w")
         for name in ("GITHUB_TOKEN", "LLM_API_KEY", "STRIVE_SMOKE"):
             self.assertNotIn(name, self.text)
 
