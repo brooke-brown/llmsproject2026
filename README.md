@@ -137,9 +137,11 @@ Documented in [`.env.example`](.env.example). Keep real values in `.env`, which 
 
 ### Setting up a course
 
-Do these in this order. Steps 2 to 6 are on the dashboard for any instructor enrolled in the course, with no need for `/admin/`. Step 1 happens in the admin.
+Do these in this order. They're all on the dashboard, with no need for `/admin/`, except adding instructors and TAs to a course.
 
-1. **Course, instructors and TAs (admin):** add the course, then a user with a `github_login` and an Enrollment for each instructor and TA.
+1. **Course (dashboard):** click **Add course** in the side menu or on the Courses page and enter its name, such as "CS 4501, Fall 2026". You become its instructor, and its overview opens. At the bottom of the overview, **rename** changes its name, and **Delete course** deletes it once it has no projects. Any instructor in a course, or a staff account, can add courses.
+   - **The first instructor:** someone with no enrollments can't add a course, so a site admin makes them an instructor once. In `/admin/`, give them a user with a `github_login` and an Enrollment as instructor in any course, or tick **Staff status**.
+   - **Other instructors and TAs (admin):** add each as a user with a `github_login` and an Enrollment in the course.
 2. **Project (dashboard):** on the course overview, click **New project** and enter a name, which opens the project's edit page for its requirements and teams. Click **Edit project** on the overview to return to that page, where **edit** beside the name changes it. Names must be unique within a course, ignoring case.
 3. **Sprints and their requirements (dashboard):** on the project's edit page, click **New sprint** and enter a name, a start date and an end date. The dates default to seven days from today, or from the latest sprint's last day, and can be any range starting on any day. A sprint can start on the day the previous one ends, but two sprints can't start on the same day. Open a sprint to give it requirements: upload a PDF or paste text and the LLM splits it, or, while the sprint has none, **Copy requirements from an earlier sprint** to keep their numbers. You can then edit, add and delete requirements on the sprint's page. **edit** beside a sprint's name renames it, and changes its dates until it has summaries. Deleting a sprint deletes its requirements, summaries and flags. (The project-level requirements page stays until T-21 removes it.)
 4. **Team (dashboard):** on the project's edit page or the course overview, enter a name and click **Add team**. Open the team to rename it, with **edit** beside its name, or delete it. Names must be unique within a project, ignoring case.
@@ -299,7 +301,7 @@ GenerationRun    → Team: exists only while its summaries are generating
 
 | Path | Contents |
 |---|---|
-| [`core/`](core/) | Users, courses, enrollments, projects, teams, repos, requirements, PDF import, project, requirement, team, student and repo setup logic, setup admin, `seed` command |
+| [`core/`](core/) | Users, courses, enrollments, projects, teams, repos, requirements, PDF import, course, project, requirement, team, student and repo setup logic, setup admin, `seed` command |
 | [`ingest/`](ingest/) | `Artifact` model, GitHub ingest, co-author parsing, unattributed commits, sample fixture |
 | [`summaries/`](summaries/) | `Summary`, `Claim`, `ValidationRun`, LLM client, prompts, claim schema, validator, retry loop |
 | [`dashboard/`](dashboard/) | Views, templates, `Flag` and `FlagDispute` models, flag rules, Generate summaries button, instructor setup pages |

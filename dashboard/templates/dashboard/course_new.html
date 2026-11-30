@@ -1,0 +1,19 @@
+{% extends "dashboard/base.html" %}
+
+{% block title %}New course · STRIVE{% endblock %}
+
+{% block crumb %}<span class="crumb"><a href="{% url 'dashboard:home' %}">Courses</a> / New course</span>{% endblock %}
+
+{% block content %}
+<div class="headrow"><h1>New course</h1></div>
+<form class="narrow" action="{% url 'dashboard:course_create' %}" method="post">
+  {% csrf_token %}
+  <label for="course-name">Course name</label>
+  <input id="course-name" type="text" name="name" value="{{ name }}" maxlength="200" placeholder="CS 4501, Fall 2026" required autofocus>
+  <p class="form-actions">
+    <button type="submit" class="primary">Create course</button>
+    <a href="{% url 'dashboard:home' %}">Cancel</a>
+  </p>
+</form>
+<p class="keynote">You'll be the course's instructor. Next you can create its first project.</p>
+{% endblock %}

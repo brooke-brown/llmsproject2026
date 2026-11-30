@@ -120,7 +120,12 @@ class EmptyStateTests(ErrorFixture):
 
     def test_a_course_with_no_projects_says_what_is_missing_and_what_to_do(self):
         text = self.page(self.instructor, self.overview())
-        self.assertIn("No projects in this course yet. Create one with New project.", text)
+        # US-57 (#175) made this a link to the new project form.
+        new_project = reverse("dashboard:project_create", args=[self.course.id])
+        self.assertIn(
+            f'No projects in this course yet. <a href="{new_project}">Create the first project</a>.',
+            text,
+        )
         text = self.page(self.ta, self.overview())
         self.assertIn("No projects in this course yet. An instructor needs to create one.", text)
 

@@ -116,6 +116,7 @@ def course_overview(request, course_id):
             "generating_team_ids": services.generating_team_ids(course),
             "retry_team_ids": services.team_ids_to_retry(request.session),
             "can_set_up": services.is_course_instructor(request.user, course),
+            "editing": request.GET.get("edit") == "1",
             # The overview's forms return here, keeping the sprints chosen in its menus.
             "next": request.get_full_path(),
         },
@@ -290,6 +291,49 @@ def summary(request, summary_id):
             ),
         },
     )
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def course_create(request):
+    services.check_can_create_course(request.user)
+    name = request.POST.get("name", "")
+    if request.method == "POST":
+        try:
+            course = setup.create_course(request.user, name)
+        except setup.ProjectSetupError as error:
+            # Rendered here rather than redirected, so what was typed is still there.
+            messages.error(request, str(error))
+        else:
+            messages.success(request, f"Created {course.name}. Now create its first project.")
+            return redirect("dashboard:course_overview", course_id=course.id)
+    return render(request, "dashboard/course_new.html", {"name": name})
+
+
+@login_required
+@require_POST
+def course_rename(request, course_id):
+    course = services.get_course_for_instructor(request.user, course_id)
+    try:
+        setup.rename_course(course, request.POST.get("name", ""))
+    except setup.ProjectSetupError as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"Renamed the course to {course.name}.")
+    return redirect("dashboard:course_overview", course_id=course.id)
+
+
+@login_required
+@require_POST
+def course_delete(request, course_id):
+    course = services.get_course_for_instructor(request.user, course_id)
+    try:
+        setup.delete_course(course)
+    except setup.ProjectSetupError as error:
+        messages.error(request, str(error))
+        return redirect("dashboard:course_overview", course_id=course.id)
+    messages.success(request, f"Deleted {course.name}.")
+    return redirect("dashboard:home")
 
 
 @login_required
