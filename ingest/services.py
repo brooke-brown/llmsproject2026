@@ -12,6 +12,8 @@ from ingest.models import Artifact
 
 REPORTING_TIME_ZONE = ZoneInfo("America/New_York")
 MAX_DIFF_CHARS = 100_000
+# What a fine-grained GITHUB_TOKEN needs, all read-only. The README lists the same ones.
+TOKEN_PERMISSIONS = "Metadata, Contents, Pull requests and Issues"
 # GitHub's placeholder author for activity from a deleted account.
 DELETED_ACCOUNT_LOGIN = "ghost"
 # A review that's been started but not submitted.
@@ -107,9 +109,11 @@ def ingest_error(error: GithubException, repo: Repo) -> IngestError:
     if isinstance(error, RateLimitExceededException) or error.status == 429:
         return RateLimitError("GitHub's rate limit was reached. Try again later.")
     if error.status in (401, 403):
+        # A fine-grained token missing a permission gets a 403 on the first request needing it.
         return BadTokenError(
             f"GitHub didn't accept GITHUB_TOKEN for {repo.full_name}. "
-            "Check that it's valid and can read this repo."
+            "Check that it's valid and can read this repo, with read-only access to "
+            f"{TOKEN_PERMISSIONS}."
         )
     if error.status == 404:
         return RepoNotFoundError(

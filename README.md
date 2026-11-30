@@ -127,11 +127,36 @@ Documented in [`.env.example`](.env.example). Keep real values in `.env`, which 
 
 | Variable | Needed for | Notes |
 |---|---|---|
-| `GITHUB_TOKEN` | Generate summaries | Must be able to read the team's repos, including private ones |
+| `GITHUB_TOKEN` | Adding a repo, generate summaries | A fine-grained, read-only token that can read the team's repos, including private ones. See [GitHub token](#github-token) |
 | `LLM_API_KEY` | Generate summaries, requirements import | Anthropic API key |
 | `LLM_MODEL` | Optional | Defaults to `claude-opus-5-5` |
 | `SEED_PASSWORD` | `manage.py seed` | The command refuses to run if it's empty or still `replace-me` |
 | `DJANGO_SECRET_KEY` | Deployments | Falls back to an insecure development key when unset |
+
+### GitHub token
+
+STRIVE only reads GitHub, so give it a fine-grained personal access token with read-only access, not a classic token, which can write to every repo its account can.
+
+A fine-grained token only covers repos under one owner, a user or an organization. So keep every team's repo in one organization, such as the course's GitHub Classroom organization, and scope the token to it. A team repo outside that organization can't be read unless it's public.
+
+To make one, in GitHub's **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, click **Generate new token** and set:
+
+- **Resource owner:** the course's organization. An organization may need to approve the token before it works.
+- **Repository access:** **All repositories**, so repos created later are covered, or **Only select repositories**, adding each team's repo as it's created.
+- **Repository permissions,** all **Read-only**:
+
+  | Permission | What STRIVE reads |
+  |---|---|
+  | Metadata | The repo itself. GitHub always includes it |
+  | Contents | Branches, commits and their diffs |
+  | Pull requests | PRs, their diffs and reviews |
+  | Issues | Issues |
+
+  Leave every other permission at **No access**, including all account permissions.
+
+If the token is missing a permission, generating summaries says GitHub didn't accept `GITHUB_TOKEN` and lists these permissions. If a repo is outside its repository access, adding the repo says STRIVE can't read it. The token never appears in either message.
+
+A fine-grained token expires, at most a year after it's made, so note the date and replace it before then.
 
 ## Using STRIVE
 
@@ -144,7 +169,7 @@ Do these in this order. Steps 2 to 6 are on the dashboard for any instructor enr
 3. **Sprints and their requirements (dashboard):** on the project's edit page, click **New sprint** and enter a name, a start date and an end date. The dates default to seven days from today, or from the latest sprint's last day, and can be any range starting on any day. A sprint can start on the day the previous one ends, but two sprints can't start on the same day. Open a sprint to give it requirements: upload a PDF or paste text and the LLM splits it, or, while the sprint has none, **Copy requirements from an earlier sprint** to keep their numbers. You can then edit, add and delete requirements on the sprint's page. **edit** beside a sprint's name renames it, and changes its dates until it has summaries. Deleting a sprint deletes its requirements, summaries and flags. (The project-level requirements page stays until T-21 removes it.)
 4. **Team (dashboard):** on the project's edit page or the course overview, enter a name and click **Add team**. Open the team to rename it, with **edit** beside its name, or delete it. Names must be unique within a project, ignoring case.
 5. **Students (dashboard):** on the team page, enter each student's full name and GitHub username, plus the email they use in `Co-authored-by:` trailers if you have it (see below). This creates their account and course enrollment if they don't have them. New accounts can't log in until you give them a temporary password (see [Student logins](#student-logins)).
-6. **Repo (dashboard):** on the team page, enter the team's repo URL, such as `https://github.com/owner/repo`. A team has one repo: to use another, click **change**, which asks you to confirm. Once activity has been pulled from a repo, it can't be changed or removed. STRIVE checks that it can read the repo, using `GITHUB_TOKEN` rather than your own GitHub access, so the account behind that token needs access to private repos.
+6. **Repo (dashboard):** on the team page, enter the team's repo URL, such as `https://github.com/owner/repo`. A team has one repo: to use another, click **change**, which asks you to confirm. Once activity has been pulled from a repo, it can't be changed or removed. STRIVE checks that it can read the repo, using `GITHUB_TOKEN` rather than your own GitHub access, so the account behind that token needs access to private repos, and the token's repository access must include the repo (see [GitHub token](#github-token)).
 
 Good to know:
 
@@ -397,7 +422,7 @@ None of this is built yet, except the `FlagDispute` model and [student logins](#
 ## Known limits of the alpha
 
 - **Local development settings only:** `strive/settings.py` has `DEBUG = True` and an empty `ALLOWED_HOSTS`, so it needs changes before it can be deployed.
-- **One shared GitHub token:** every repo is read with `GITHUB_TOKEN`, and there's no GitHub OAuth login yet.
+- **One shared GitHub token:** every repo is read with `GITHUB_TOKEN`, and there's no GitHub OAuth login yet. A fine-grained, read-only token (see [GitHub token](#github-token)) limits what it can do.
 - **Summaries run inside the web request,** because there are no background jobs.
 - **Long diffs are cut:** up to 100,000 characters of a diff are stored and at most 4,000 go into the prompt, or fewer in a busy week. The LLM may judge large changes from only part of the diff.
 - **Dropped claims aren't queued for review.** The pitch describes a TA review queue, but for now they can only be read in admin.
