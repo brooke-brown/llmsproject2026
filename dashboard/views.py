@@ -38,6 +38,13 @@ def home(request):
 
 
 @login_required
+@require_GET
+def menu(request):
+    # The links come from the navigation context processor, as they do for the panel.
+    return render(request, "dashboard/menu.html")
+
+
+@login_required
 def student_home(request):
     services.check_any_course_student(request.user)
     return render(
