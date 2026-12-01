@@ -355,12 +355,19 @@ def _requirements_page(requirement):
     return redirect("dashboard:sprint", sprint_id=requirement.sprint_id)
 
 
-def _change_requirement(request, destination, change, *args):
-    """Run a change, say if it was refused, and return to the requirements page."""
+# Tags a message about a requirement, so the sprint page shows its requirements open.
+REQUIREMENT_MESSAGE = "requirement-change"
+
+
+def _change_requirement(request, destination, change, *args, success=""):
+    """Run a change, say how it went, and return to the requirements page."""
     try:
         change(*args)
     except setup.ProjectSetupError as error:
-        messages.error(request, str(error))
+        messages.error(request, str(error), extra_tags=REQUIREMENT_MESSAGE)
+    else:
+        if success:
+            messages.success(request, success, extra_tags=REQUIREMENT_MESSAGE)
     return destination
 
 
@@ -370,7 +377,8 @@ def requirement_edit(request, requirement_id):
     requirement = services.get_requirement_for_instructor(request.user, requirement_id)
     text = request.POST.get("text", "")
     return _change_requirement(
-        request, _requirements_page(requirement), setup.edit_requirement, requirement, text
+        request, _requirements_page(requirement), setup.edit_requirement, requirement, text,
+        success=f"Saved requirement {requirement.number}.",
     )
 
 
@@ -379,7 +387,8 @@ def requirement_edit(request, requirement_id):
 def requirement_delete(request, requirement_id):
     requirement = services.get_requirement_for_instructor(request.user, requirement_id)
     return _change_requirement(
-        request, _requirements_page(requirement), setup.delete_requirement, requirement
+        request, _requirements_page(requirement), setup.delete_requirement, requirement,
+        success=f"Deleted requirement {requirement.number}.",
     )
 
 
@@ -512,12 +521,24 @@ def repo_remove(request, repo_id):
     return _change_team(request, repo.team_id, success, setup.remove_repo, repo)
 
 
-def _render_sprint(request, sprint, import_form=None, edit_form=None):
+def _render_sprint(request, sprint, import_form=None, edit_form=None, can_edit=True):
+    """The sprint's page. Only instructors (`can_edit`) get controls that change it; TAs can
+    only read its dates and requirements."""
     locked = sprint.summaries.exists()
-    editing = edit_form is not None or request.GET.get("edit") == "1"
-    has_requirements = sprint.requirements.exists()
+    editing = can_edit and (edit_form is not None or request.GET.get("edit") == "1")
+    requirements = list(sprint.requirements.order_by("number"))
+    editing_requirement_id = None
+    if can_edit:
+        wanted = services.parse_id(request.GET.get("edit_requirement"))
+        if any(requirement.id == wanted for requirement in requirements):
+            editing_requirement_id = wanted
+    # The requirements are hidden until asked for, but stay open while one is being edited or
+    # the page is saying how a change to one went.
+    requirements_open = editing_requirement_id is not None or any(
+        REQUIREMENT_MESSAGE in message.extra_tags.split() for message in messages.get_messages(request)
+    )
     copy_sources = []
-    if not has_requirements:
+    if can_edit and not requirements:
         copy_sources = list(
             sprint.project.sprints.exclude(pk=sprint.pk)
             .annotate(requirement_count=Count("requirements"))
@@ -530,8 +551,10 @@ def _render_sprint(request, sprint, import_form=None, edit_form=None):
         {
             "sprint": sprint,
             "project": sprint.project,
-            "requirements": sprint.requirements.order_by("number"),
-            "editing_requirement_id": services.parse_id(request.GET.get("edit_requirement")),
+            "requirements": requirements,
+            "editing_requirement_id": editing_requirement_id,
+            "requirements_open": requirements_open,
+            "can_edit": can_edit,
             "import_form": import_form or RequirementImportForm(),
             "editing": editing,
             "edit_form": edit_form
@@ -560,7 +583,9 @@ def sprint_create(request, project_id):
 
 @login_required
 def sprint(request, sprint_id):
-    return _render_sprint(request, services.get_sprint_for_instructor(request.user, sprint_id))
+    sprint = services.get_sprint_for_staff(request.user, sprint_id)
+    can_edit = services.is_course_instructor(request.user, sprint.project.course)
+    return _render_sprint(request, sprint, can_edit=can_edit)
 
 
 @login_required

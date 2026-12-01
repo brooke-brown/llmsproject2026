@@ -594,13 +594,16 @@ class AccessTests(SetupFixture):
         self.assertEqual(self.numbers(self.empty_sprint), [])
         self.assertEqual(Requirement.objects.get(pk=self.second.pk).text, "Log out")
 
-    def assert_refused(self, user):
+    def assert_refused(self, user, reads_the_page=False):
+        """Every request is refused, except that a TA (`reads_the_page`) can read the sprint's
+        page (US-50)."""
         self.client.force_login(user)
         with llm_returns(SPLIT) as llm:
             for description, method, url, data in self.get_requests():
                 with self.subTest(request=description):
                     response = getattr(self.client, method)(url, data)
-                    self.assertEqual(response.status_code, 403)
+                    expected = 200 if reads_the_page and description == "page" else 403
+                    self.assertEqual(response.status_code, expected)
         llm.assert_not_called()
         self.assert_nothing_changed()
 
@@ -621,7 +624,7 @@ class AccessTests(SetupFixture):
         ta = make_user("sample-ta")
         enroll(ta, self.course, Role.TA)
 
-        self.assert_refused(ta)
+        self.assert_refused(ta, reads_the_page=True)
 
     def test_student_is_refused(self):
         student = make_user("sample-student")
@@ -640,7 +643,7 @@ class AccessTests(SetupFixture):
         enroll(ta, self.course, Role.TA)
         enroll(ta, self.other_course, Role.INSTRUCTOR)
 
-        self.assert_refused(ta)
+        self.assert_refused(ta, reads_the_page=True)
 
     def test_unenrolled_user_is_refused(self):
         self.assert_refused(make_user("sample-unenrolled"))
@@ -671,10 +674,9 @@ class AccessTests(SetupFixture):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, create_url(self.course.id))
         self.assertNotContains(response, rename_url(self.project.id))
-        self.assertNotContains(response, requirements_url(self.sprint.id))
         self.assertNotContains(response, "New project")
-        # The read-only table is still theirs to see.
-        self.assertContains(response, "Log in")
+        # The sprint's page, where they can read its requirements, is still linked (US-50).
+        self.assertContains(response, f'href="{requirements_url(self.sprint.id)}"')
 
     def test_missing_course_project_sprint_or_requirement_is_a_404(self):
         missing = 999999

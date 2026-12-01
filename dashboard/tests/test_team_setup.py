@@ -1271,7 +1271,7 @@ class MissingSetupTests(TeamSetupFixture):
 
         section = response.content.decode().split(f'id="project-{project.id}"')[1]
         self.assertIn("No teams", section)
-        self.assertIn("No sprint has started yet, so there are no requirements to show.", section)
+        self.assertIn("No sprints yet.", section)
 
     def test_generating_for_a_team_with_no_repos_says_so_and_writes_nothing(self):
         """Otherwise each student would get a "No activity" summary that looks like a finding."""

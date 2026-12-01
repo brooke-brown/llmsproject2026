@@ -31,7 +31,7 @@ LINES = [
     "3. The app sends a weekly reminder.",
 ]
 TEXT = "\n".join(LINES)
-NO_REQUIREMENTS_MESSAGE = "No requirements for Sprint 1 yet."
+NO_REQUIREMENTS_MESSAGE = "No requirements yet."
 
 
 def build_pdf(page_streams):
@@ -338,10 +338,12 @@ class NoRequirementsTests(UploadTestCase):
         project_page = self.client.get(reverse("admin:core_project_change", args=[self.project.pk]))
         team_page = self.client.get(reverse("dashboard:team", args=[self.team.pk]))
         overview = self.client.get(reverse("dashboard:course_overview", args=[self.course.pk]))
+        sprint_page = self.client.get(reverse("dashboard:sprint", args=[self.sprint.pk]))
 
         self.assertEqual(project_page.status_code, 200)
         self.assertEqual(team_page.status_code, 200)
-        self.assertContains(overview, NO_REQUIREMENTS_MESSAGE)
+        self.assertEqual(overview.status_code, 200)
+        self.assertContains(sprint_page, NO_REQUIREMENTS_MESSAGE)
 
     def setUp(self):
         super().setUp()

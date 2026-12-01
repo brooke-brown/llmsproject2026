@@ -467,6 +467,13 @@ def get_sprint_for_instructor(user, sprint_id):
     return sprint
 
 
+def get_sprint_for_staff(user, sprint_id):
+    """The sprint, for an instructor or TA in its course. Only instructors may change it."""
+    sprint = get_object_or_404(Sprint.objects.select_related("project__course"), pk=sprint_id)
+    check_course_staff(user, sprint.project.course)
+    return sprint
+
+
 def get_requirement_for_instructor(user, requirement_id):
     requirement = get_object_or_404(
         Requirement.objects.select_related("sprint__project__course"), pk=requirement_id
@@ -947,13 +954,14 @@ def _add_sprint_status(team, sprint, today):
 
 
 def course_projects_with_teams(course, chosen_sprint_ids=(), now=None):
-    """The course's projects, each with its requirements by number, its teams and their
-    students, and the sprint it shows.
+    """The course's projects, each with its sprints, its teams and their students, and the
+    sprint it shows.
 
     Each project has `started_sprints` (for generating, oldest first), `menu_sprints` (newest
     first), `overview_sprint` (see overview_sprint; IDs in `chosen_sprint_ids` pick it),
     `other_sprint_ids` (the sprints other projects were explicitly given in `chosen_sprint_ids`,
-    so its menu keeps those choices without pinning the others' defaults) and `has_sprints`.
+    so its menu keeps those choices without pinning the others' defaults), `all_sprints` (every
+    sprint, oldest first, for links to their pages) and `has_sprints`.
 
     Each project's `ranked_teams` has teams flagged in its overview sprint first, then warned
     teams, then teams with an open dispute in any sprint, then the rest, each group sorted by
@@ -983,7 +991,6 @@ def course_projects_with_teams(course, chosen_sprint_ids=(), now=None):
     projects = list(
         course.projects.order_by("id").prefetch_related(
             "sprints",
-            Prefetch("sprints__requirements", queryset=Requirement.objects.order_by("number")),
             Prefetch("teams", queryset=teams),
         )
     )
@@ -994,7 +1001,8 @@ def course_projects_with_teams(course, chosen_sprint_ids=(), now=None):
         for sprint in project.started_sprints:
             sprint.label = sprint_label(sprint)
             sprint.is_running = sprint.end_date >= today
-        project.has_sprints = bool(project.sprints.all())
+        project.all_sprints = sorted(project.sprints.all(), key=lambda sprint: sprint.start_date)
+        project.has_sprints = bool(project.all_sprints)
         project.default_sprint = default_sprint(project, now)
         project.overview_sprint = overview_sprint(project.menu_sprints, chosen_sprint_ids, now)
         for team in project.teams.all():
