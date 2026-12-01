@@ -1137,25 +1137,45 @@ def _team_students(team, only_ids=None):
 
 
 def _ingest_team_range(team, first_day, last_day):
-    """Ingest each of the team's repos for first_day through last_day, or raise GenerationError
-    naming the repo. It's all-or-nothing, so a failure on one repo leaves the others as they were."""
-    with transaction.atomic():
-        for repo in team_repos(team):
-            try:
-                ingest_services.ingest(repo, first_day, last_day)
-            except ingest_services.IngestError as error:
-                # IngestError messages are written for users and never hold the token.
-                raise GenerationError(
-                    f"Couldn't pull GitHub activity for {repo.full_name}: {error} "
-                    "No summaries were generated."
-                ) from None
-            except Exception:
-                # Anything else is unexpected. Its error isn't shown, so nothing from the
-                # repo reaches the page.
-                raise GenerationError(
-                    f"Couldn't pull GitHub activity for {repo.full_name}. "
-                    "No summaries were generated."
-                ) from None
+    """Ingest each of the team's repos for first_day through last_day, or raise GenerationError.
+
+    Every repo is fetched from GitHub first, with no transaction open, so other users can
+    write while GitHub answers. Then all of them are saved in one short transaction, so it's
+    all-or-nothing: a failure on one repo leaves the others as they were.
+    """
+    fetched = []
+    for repo in team_repos(team):
+        try:
+            fetched.append(ingest_services.fetch(repo, first_day, last_day))
+        except ingest_services.IngestError as error:
+            # IngestError messages are written for users and never hold the token.
+            raise GenerationError(
+                f"Couldn't pull GitHub activity for {repo.full_name}: {error} "
+                "No summaries were generated."
+            ) from None
+        except Exception:
+            # Anything else is unexpected. Its error isn't shown, so nothing from the
+            # repo reaches the page.
+            raise GenerationError(
+                f"Couldn't pull GitHub activity for {repo.full_name}. "
+                "No summaries were generated."
+            ) from None
+    try:
+        with transaction.atomic():
+            for activity in fetched:
+                ingest_services.save(activity)
+    except OperationalError as error:
+        if "locked" not in str(error):
+            raise GenerationError(SAVE_FAILED_MESSAGE) from None
+        raise GenerationError(
+            "Another run is saving to the database right now, so nothing was generated. "
+            "Please try again in a minute."
+        ) from None
+    except Exception:
+        raise GenerationError(SAVE_FAILED_MESSAGE) from None
+
+
+SAVE_FAILED_MESSAGE = "Couldn't save the team's GitHub activity. No summaries were generated."
 
 
 def _record_progress(team, student, failure):
