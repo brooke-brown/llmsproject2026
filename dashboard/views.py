@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.db.models import Count
 from django.contrib.auth.decorators import login_required
@@ -92,6 +93,9 @@ class ChangePasswordView(RedirectURLMixin, PasswordChangeView):
     form_class = ChangePasswordForm
     # Where to go with no `next`, or one on another site.
     next_page = "dashboard:home"
+
+    def get_context_data(self, **kwargs):
+        return {**super().get_context_data(**kwargs), "password_min_length": settings.PASSWORD_MIN_LENGTH}
 
     def form_valid(self, form):
         response = super().form_valid(form)
