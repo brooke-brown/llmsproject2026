@@ -95,6 +95,27 @@ def team_severity(team):
     return sprint_severity(team, flags.latest_flaggable_sprint(team))
 
 
+def flagged_students(team, sprint):
+    """The IDs of the team's students with a raised flag in the sprint: active flags (so not
+    withdrawn after a dispute) of "flag" severity, never warnings or flags about the whole
+    team. An empty set if `sprint` is None."""
+    if sprint is None:
+        return set()
+    return set(
+        active_flags()
+        .filter(team=team, sprint=sprint, severity=Flag.Severity.FLAG, user__isnull=False)
+        .values_list("user_id", flat=True)
+    )
+
+
+def latest_ended_sprint(project, now=None):
+    """The project's sprint that ended most recently, or None if none has ended. Uses
+    prefetched sprints when there are some."""
+    today = reporting_today(now)
+    ended = [sprint for sprint in project.sprints.all() if sprint.end_date < today]
+    return max(ended, key=lambda sprint: (sprint.end_date, sprint.start_date), default=None)
+
+
 def flags_in_display_order():
     """Every flag, each with `is_withdrawn`. "flag" sorts before "warning", so flags come first."""
     return Flag.objects.annotate(is_withdrawn=_withdrawn()).order_by("severity", "id")
@@ -365,9 +386,13 @@ def student_home_courses(user):
     """What the student home shows: the courses the user is a student in that have a team
     they're on, by name. Each course has `memberships`, the user's own, by project name.
 
-    Each membership has `teammates`, the rest of its team by name, and `my_flags`: the flags
-    and warnings about this user on that team, newest first, each with `is_withdrawn` and its
-    `dispute` (or None). Flags about teammates or the whole team are never included. It also
+    Each membership has `teammates`, the rest of its team by name, each with `flagged_in`: the
+    project's latest ended sprint if they have a raised flag in it (see flagged_students), or
+    else None. Nothing else about a teammate's flags is included (US-51).
+
+    It also has `my_flags`: the flags and warnings about this user on that team, newest first,
+    each with `is_withdrawn` and its `dispute` (or None). Flags about teammates or the whole
+    team are never in `my_flags`. It also
     has `unraised_disputes`: the user's disputes on that team whose flag is no longer raised,
     newest first, so a student can still read a dispute and its decision, and
     `open_evaluation`: its project's open peer evaluation, or None.
@@ -380,6 +405,7 @@ def student_home_courses(user):
         .select_related("team__project__course")
         .prefetch_related(
             Prefetch("team__memberships", queryset=_members_by_name(), to_attr="all_memberships"),
+            "team__project__sprints",
         )
         .order_by("team__project__course__name", "team__project__name", "team__name")
     )
@@ -410,6 +436,10 @@ def student_home_courses(user):
     for membership in memberships:
         membership.open_evaluation = open_evaluations.get(membership.team.project_id)
         membership.teammates = teammates(membership.team, user)
+        sprint = latest_ended_sprint(membership.team.project)
+        flagged = flagged_students(membership.team, sprint)
+        for teammate in membership.teammates:
+            teammate.flagged_in = sprint if teammate.id in flagged else None
         membership.my_flags = flags_by_team.get(membership.team_id, [])
         for flag in membership.my_flags:
             flag.dispute = disputes.pop((flag.team_id, flag.rule, flag.sprint_id), None)
