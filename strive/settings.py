@@ -96,6 +96,15 @@ DATABASES = {
 
 AUTH_USER_MODEL = 'core.User'
 
+# Failed logins: after LOGIN_MAX_FAILURES for one username from one IP address within
+# LOGIN_FAILURE_WINDOW_MINUTES, that pair is refused for LOGIN_LOCKOUT_MINUTES (core/login_limits.py).
+# Set LOGIN_TRUSTED_PROXIES to the number of reverse proxies in front of the app, so the real client
+# address is read from X-Forwarded-For. Leave it 0 when nothing sits in front.
+LOGIN_MAX_FAILURES = 5
+LOGIN_FAILURE_WINDOW_MINUTES = 15
+LOGIN_LOCKOUT_MINUTES = 15
+LOGIN_TRUSTED_PROXIES = 0
+
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard:home'
 LOGOUT_REDIRECT_URL = 'login'

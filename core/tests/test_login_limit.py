@@ -76,9 +76,9 @@ class LockoutTests(LoginLimitTestCase):
         self.fail(5, username="no-such-user")
         _, known = self.log_in()
         _, unknown = self.log_in("no-such-user")
-        self.assertContains(known, "Wait 15 minutes and try again")
-        self.assertEqual(known.content.decode().count("Wait 15 minutes"), 1)
-        self.assertContains(unknown, "Wait 15 minutes and try again")
+        self.assertContains(known, "wait 15 minutes and try again")
+        self.assertEqual(known.content.decode().count("wait 15 minutes"), 1)
+        self.assertContains(unknown, "wait 15 minutes and try again")
         for response in (known, unknown):
             self.assertNotContains(response, "exist")
 
