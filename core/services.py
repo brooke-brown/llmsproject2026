@@ -442,17 +442,25 @@ def _check_repo_is_readable(repo: Repo) -> None:
 
 
 def _needs_access_message(client, repo: Repo) -> str:
-    """Name the account behind GITHUB_TOKEN, since the instructor's own access doesn't count."""
+    """Name the account behind GITHUB_TOKEN, since the instructor's own access doesn't count.
+
+    A fine-grained token also can't see a private repo outside its repository access, even
+    when its account can, so the message says to check that too.
+    """
+    fine_grained = (
+        "If GITHUB_TOKEN is a fine-grained token, its repository access must include this repo."
+    )
     try:
         login = client.get_user().login
     except (GithubException, requests.RequestException):
         return (
             f"STRIVE's GitHub account can't read {repo.full_name}, so it wasn't added. "
-            "Check the URL, and give the account behind GITHUB_TOKEN access to this repo."
+            "Check the URL, and give the account behind GITHUB_TOKEN access to this repo. "
+            f"{fine_grained}"
         )
     return (
         f"STRIVE reads GitHub as {login}, which can't read {repo.full_name}, so it wasn't added. "
-        f"Check the URL. Add {login} to this repo: your own access doesn't count."
+        f"Check the URL. Add {login} to this repo: your own access doesn't count. {fine_grained}"
     )
 
 
