@@ -14,7 +14,9 @@ from django.test import SimpleTestCase
 
 from ingest import services
 from ingest.tests.test_failed_refresh import (
+    BAD_CREDENTIALS,
     NO_ACCESS,
+    NOT_AUTHENTICATED,
     FailedRefreshTestCase,
     github_error,
     raises,
@@ -60,6 +62,17 @@ class MissingPermissionTests(FailedRefreshTestCase):
                 for needed in PERMISSIONS:
                     self.assertIn(needed, message)
                 self.assertIn("read-only", message)
+
+    def test_a_rejected_token_is_not_told_to_add_permissions(self):
+        # A 401 means the token itself is invalid, expired or revoked, which no permission fixes.
+        for response in (BAD_CREDENTIALS, NOT_AUTHENTICATED):
+            with self.subTest(response=response):
+                error = self.attempt(get_repo_error=github_error(*response))
+                self.assertIsInstance(error, services.BadTokenError)
+                self.assertIn("GITHUB_TOKEN", str(error))
+                self.assertIn(FULL_NAME, str(error))
+                for permission in PERMISSIONS:
+                    self.assertNotIn(permission, str(error))
 
     def test_a_repo_outside_the_tokens_access_is_reported_as_missing(self):
         # A fine-grained token can't see a private repo outside its repository access.
@@ -111,6 +124,9 @@ class TokenDocsTests(SimpleTestCase):
 
     def test_env_example_keeps_a_placeholder_token(self):
         self.assertIn("GITHUB_TOKEN=replace-me", self.env_example.splitlines())
+
+    def test_env_example_keeps_the_smoke_test_hint(self):
+        self.assertIn("# STRIVE_SMOKE=1", self.env_example.splitlines())
 
     def test_the_readme_says_to_keep_team_repos_under_one_owner(self):
         self.assertIn("one owner", self.token_section)

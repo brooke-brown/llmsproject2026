@@ -160,7 +160,7 @@ To make one, in GitHub's **Settings → Developer settings → Personal access t
 
 If the token is missing a permission, generating summaries says GitHub didn't accept `GITHUB_TOKEN` and lists these permissions. If a repo is outside its repository access, adding the repo says STRIVE can't read it. The token never appears in either message.
 
-A fine-grained token expires, at most a year after it's made, so note the date and replace it before then.
+An organization's policy usually makes a fine-grained token expire within a year (366 days by default), so note the date and replace it before then.
 
 ## Using STRIVE
 

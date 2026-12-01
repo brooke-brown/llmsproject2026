@@ -148,7 +148,13 @@ def ingest_error(error: GithubException, repo: Repo) -> IngestError:
     # those, so a 429 arrives as a plain GithubException.
     if isinstance(error, RateLimitExceededException) or error.status == 429:
         return RateLimitError("GitHub's rate limit was reached. Try again later.")
-    if error.status in (401, 403):
+    if error.status == 401:
+        # The token itself was rejected, so no permission would fix it.
+        return BadTokenError(
+            f"GitHub didn't accept GITHUB_TOKEN for {repo.full_name}. "
+            "Check that it's valid and hasn't expired, or replace it."
+        )
+    if error.status == 403:
         # A fine-grained token missing a permission gets a 403 on the first request needing it.
         return BadTokenError(
             f"GitHub didn't accept GITHUB_TOKEN for {repo.full_name}. "
