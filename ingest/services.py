@@ -8,7 +8,8 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef, QuerySet
 from github import Auth, Github, GithubException, RateLimitExceededException
 
-from core.models import Repo, Team, TeamMembership, User
+from core import tokens
+from core.models import Course, Repo, Team, TeamMembership, User
 from ingest.models import Artifact
 
 REPORTING_TIME_ZONE = ZoneInfo("America/New_York")
@@ -32,7 +33,7 @@ class IngestError(Exception):
 
 
 class BadTokenError(IngestError):
-    """GITHUB_TOKEN is missing, or GitHub won't accept it for this request."""
+    """The course has no GitHub token, or GitHub won't accept it for this request."""
 
 
 class RepoNotFoundError(IngestError):
@@ -95,11 +96,12 @@ def fetch(repo: Repo, week_start: date, week_end: date) -> FetchedActivity:
     """Makes every GitHub request ingest needs for the range, and none after. Nothing is
     written, and no transaction is opened, so other users can write meanwhile.
 
-    It reads which artifacts are already stored, to refresh them. Raises an IngestError as
-    ingest does.
+    It reads which artifacts are already stored, to refresh them. GitHub is read with the
+    token of the repo's own course. Raises an IngestError as ingest does.
     """
     start, end = _day_bounds(week_start, week_end)
-    client = github_client()
+    token = course_token(repo.team.project.course)
+    client = github_client(token)
     activity = FetchedActivity(repo)
     try:
         github_repo = client.get_repo(repo.full_name)
@@ -109,7 +111,7 @@ def fetch(repo: Repo, week_start: date, week_end: date) -> FetchedActivity:
         activity.artifacts.extend(_issue_artifacts(repo, github_repo, start, end))
     except GithubException as error:
         # `from None` keeps GitHub's response, which could echo the token, out of tracebacks.
-        raise ingest_error(error, repo) from None
+        raise ingest_error(error, repo, token) from None
     return activity
 
 
@@ -131,30 +133,44 @@ def save(activity: FetchedActivity) -> None:
         _rematch_stored_co_authors(repo, students)
 
 
-def github_client() -> Github:
-    """A client using the server-wide GITHUB_TOKEN, or raise BadTokenError if it isn't set."""
-    token = os.environ.get("GITHUB_TOKEN")
-    if not token:
-        raise BadTokenError("GITHUB_TOKEN isn't set.")
+def course_token(course: Course) -> tokens.GitHubToken:
+    """The token to read this course's repos with, or raise BadTokenError if it has none."""
+    token = tokens.course_token(course)
+    if token is None:
+        raise BadTokenError(tokens.missing_token_message())
+    return token
+
+
+def github_client(token: tokens.GitHubToken) -> Github:
+    """A client reading GitHub with this token."""
     # PyGithub's default retry sleeps until a rate limit resets, which would hang the request.
-    return Github(auth=Auth.Token(token), retry=None)
+    return Github(auth=Auth.Token(token.value), retry=None)
 
 
-def ingest_error(error: GithubException, repo: Repo) -> IngestError:
-    """The IngestError for an error from GitHub, with a message that's safe to show users."""
+def ingest_error(error: GithubException, repo: Repo, token: tokens.GitHubToken) -> IngestError:
+    """The IngestError for an error from GitHub, with a message that's safe to show users.
+
+    It names which token was used (the course's, or GITHUB_TOKEN in development), never its value.
+    """
     # Rate limits come first, because GitHub can send them as a 403. PyGithub only recognizes
     # those, so a 429 arrives as a plain GithubException.
     if isinstance(error, RateLimitExceededException) or error.status == 429:
         return RateLimitError("GitHub's rate limit was reached. Try again later.")
-    if error.status in (401, 403):
+    if error.status == 401:
         return BadTokenError(
-            f"GitHub didn't accept GITHUB_TOKEN for {repo.full_name}. "
-            "Check that it's valid and can read this repo."
+            f"GitHub didn't accept {token.name} for {repo.full_name}. "
+            "Check that it's valid and hasn't expired, or replace it."
+        )
+    if error.status == 403:
+        return BadTokenError(
+            f"GitHub refused {token.name} access to {repo.full_name}. "
+            "The token's account needs access to this repo, and a fine-grained token must "
+            "include it."
         )
     if error.status == 404:
         return RepoNotFoundError(
-            f"GitHub couldn't find {repo.full_name}. "
-            "Check the repo's name, and that GITHUB_TOKEN can read it if it's private."
+            f"GitHub couldn't find {repo.full_name}. Check the repo's name, and that the "
+            f"account behind {token.name} has access to it if it's private."
         )
     return IngestError(f"GitHub returned an error (status {error.status}). Try again later.")
 

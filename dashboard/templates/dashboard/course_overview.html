@@ -7,7 +7,10 @@
 
 {% block content %}
 {% if can_set_up %}
-<p class="page-actions"><a role="button" class="secondary" href="{% url 'dashboard:course_people' course.id %}">People</a> <a role="button" class="primary" href="{% url 'dashboard:project_create' course.id %}">New project</a></p>
+<p class="page-actions"><a role="button" class="secondary" href="{% url 'dashboard:course_github_token' course.id %}">GitHub token</a> <a role="button" class="secondary" href="{% url 'dashboard:course_people' course.id %}">People</a> <a role="button" class="primary" href="{% url 'dashboard:project_create' course.id %}">New project</a></p>
+{% endif %}
+{% if not has_github_token %}
+<p class="msg warning">This course needs a GitHub token before summaries can be generated. {% if can_set_up %}<a href="{% url 'dashboard:course_github_token' course.id %}">Add one on the GitHub token page</a>.{% else %}Ask an instructor to add one.{% endif %}</p>
 {% endif %}
 {% for project in projects %}
 <section class="project" id="project-{{ project.id }}">
@@ -56,7 +59,9 @@
             <form action="{% url 'dashboard:generate_team_summaries' team.id %}" method="post" class="generate-form">
               {% csrf_token %}
               <input type="hidden" name="next" value="{{ next }}">
-              {% if project.started_sprints %}
+              {% if not has_github_token %}
+              <p class="keynote">Needs a GitHub token to generate.</p>
+              {% elif project.started_sprints %}
               <fieldset role="group">
                 <select name="sprint" aria-label="Sprint" required>
                   {% for sprint in project.started_sprints %}<option value="{{ sprint.id }}"{% if sprint.id == project.default_sprint.id %} selected{% endif %}>{{ sprint.label }}</option>{% endfor %}

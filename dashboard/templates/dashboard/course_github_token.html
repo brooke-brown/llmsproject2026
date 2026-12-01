@@ -1,0 +1,43 @@
+{% extends "dashboard/base.html" %}
+
+{% block title %}GitHub token · {{ course.name }} · STRIVE{% endblock %}
+
+{% block crumb %}<span class="crumb"><a href="{% url 'dashboard:course_overview' course.id %}">{{ course.name }}</a> / GitHub token</span>{% endblock %}
+
+{% block content %}
+<div class="headrow">
+  <h1>GitHub token</h1>
+  <a role="button" href="{% url 'dashboard:course_overview' course.id %}">Done</a>
+</div>
+
+<section class="setup-panel">
+  <h2>This course's token</h2>
+  {% if saved %}
+  <p>A token ending in <code>{{ saved.github_token_last4 }}</code>{% if saved.github_token_login %}, for the GitHub account <code>{{ saved.github_token_login }}</code>{% endif %}. Set by {% if saved.github_token_set_by %}{{ saved.github_token_set_by.display_name }}{% else %}a former user{% endif %} on {{ saved.github_token_set_at|date:"M j, Y" }}.</p>
+  <p class="keynote">STRIVE reads this course's repos with this token only, when you add a repo and when summaries are generated. It's never shown again. Replace it below, or remove it.</p>
+  <form action="{% url 'dashboard:course_github_token_remove' course.id %}" method="post" onsubmit="return confirm('Remove the GitHub token from {{ course.name|escapejs }}? STRIVE can\'t add repos or generate summaries until someone saves another.')">
+    {% csrf_token %}
+    <button type="submit" class="outline">Remove token</button>
+  </form>
+  {% else %}
+  <p class="msg warning">This course needs a GitHub token before STRIVE can add repos or generate summaries.</p>
+  {% if uses_server_token %}<p class="keynote">For development, STRIVE is using the server's <code>GITHUB_TOKEN</code> until this course has a token of its own.</p>{% endif %}
+  {% endif %}
+</section>
+
+<section class="setup-panel">
+  <h2>{% if saved %}Replace the token{% else %}Add a token{% endif %}</h2>
+  <p>The token must come from a GitHub account that can read the students' repos, which is usually yours: you own the class's GitHub organization, such as one from GitHub Classroom, or you've been added to each repo. A token can only read what its own account can read.</p>
+  <p class="keynote">Create a <a href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token" target="_blank" rel="noopener">fine-grained, read-only personal access token</a> with these repository permissions, all read-only: Metadata, Contents, Pull requests and Issues. For an organization's repos, choose the organization as the token's resource owner. The organization may need to approve the token before it can read anything.</p>
+  {% if can_store_tokens %}
+  <form class="compact wide" action="{% url 'dashboard:course_github_token_set' course.id %}" method="post">
+    {% csrf_token %}
+    <input type="password" name="token" autocomplete="off" aria-label="GitHub token" placeholder="github_pat_…" required>
+    <button type="submit" class="primary">Save token</button>
+  </form>
+  <p class="keynote">Saving checks that GitHub accepts the token, then lists which of this course's repos it can read. Courses never share a token, even when you teach several.</p>
+  {% else %}
+  <p class="msg">STRIVE_ENCRYPTION_KEY isn't set, so STRIVE can't store a GitHub token. Ask whoever runs STRIVE to set it.</p>
+  {% endif %}
+</section>
+{% endblock %}

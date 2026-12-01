@@ -286,13 +286,17 @@
   </div>
   {% endif %}
   {% empty %}
+  {% if not has_github_token %}
+  <p class="msg warning">This course needs a GitHub token before you can add repos. <a href="{% url 'dashboard:course_github_token' team.project.course_id %}">Add one on the GitHub token page</a>.</p>
+  {% else %}
   <form class="compact wide" action="{% url 'dashboard:repo_add' team.id %}" method="post">
     {% csrf_token %}
     <input type="text" name="url" maxlength="200" aria-label="GitHub repo URL" placeholder="https://github.com/owner/repo" required>
     <button type="submit">Add repo</button>
   </form>
+  {% endif %}
   {% endfor %}
-  <p class="keynote">A team has one repo. STRIVE reads GitHub with its own account, not yours, so that account needs access to a private repo. Activity is pulled when you generate summaries.</p>
+  <p class="keynote">A team has one repo. STRIVE reads GitHub with the course's <a href="{% url 'dashboard:course_github_token' team.project.course_id %}">GitHub token</a>, not your own access, so the token's account needs access to a private repo. Activity is pulled when you generate summaries.</p>
 </section>
 
 <section class="setup-panel">
