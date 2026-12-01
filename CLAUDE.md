@@ -89,6 +89,7 @@ ValidationRun    → per-run log: first-pass rate, retries, drop rate
 Flag             → Team + Sprint: each finished sprint keeps its own flags
 FlagDispute      → Team + student + rule + Sprint: finds its flag by these, so it survives flags being recomputed
 GenerationRun    → Team: exists only while its summaries are generating; holds progress (students, done, failures)
+FailedSummaries  → Team + Sprint: the students whose summaries failed in the team's latest run, saved so any instructor or TA can retry; cleared once every student succeeds
 ```
 
 - **Teams belong to a project, not the course.** Classes that reshuffle teams per project get new teams per project; a semester-long class has one project with one set of teams. Past projects' teams and reports are never edited.

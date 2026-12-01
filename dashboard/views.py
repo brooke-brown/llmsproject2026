@@ -107,7 +107,7 @@ def course_overview(request, course_id):
                 course, services.parse_ids(request.GET.getlist("sprint"))
             ),
             "generating_team_ids": services.generating_team_ids(course),
-            "retry_team_ids": services.team_ids_to_retry(request.session),
+            "retry_team_ids": services.team_ids_to_retry(course),
             "can_set_up": services.is_course_instructor(request.user, course),
             # The overview's forms return here, keeping the sprints chosen in its menus.
             "next": request.get_full_path(),
@@ -232,7 +232,7 @@ def generate_team_summaries(request, team_id):
 def retry_failed_summaries(request, team_id):
     team = services.get_team_for_staff(request.user, team_id)
     try:
-        generation = services.retry_failed_summaries(team, request.session)
+        generation = services.retry_failed_summaries(team)
     except services.GenerationError as error:
         return _show_refusal(request, team, error)
     if generation is None:
