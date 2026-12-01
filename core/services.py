@@ -6,6 +6,7 @@ import string
 from dataclasses import dataclass, field
 from datetime import timedelta
 from itertools import batched
+from urllib.parse import quote
 
 import requests
 from django.contrib.auth.hashers import make_password
@@ -1152,6 +1153,31 @@ def generate_temporary_passwords(project: Project, instructor: User) -> list[Pas
                 )
     rows.extend(_row(target, "") for target in plan.blocked)
     return rows
+
+
+PASSWORD_EMAIL_SUBJECT = "Your STRIVE login"
+
+
+def temporary_password_email_link(row: PasswordRow, login_url: str) -> str:
+    """A `mailto:` link that opens the instructor's own email app with this student's login
+    written out, or "" for a student with no email address or no password to send. STRIVE
+    sends no email itself. The subject and body are URL-encoded, and the body is kept short,
+    since some email apps limit how long a link can be."""
+    if not row.email or not row.password:
+        return ""
+    greeting = row.user.first_name if row.user is not None and row.user.first_name else row.name
+    username = row.user.username if row.user is not None else row.github_login
+    body = (
+        f"Hi {greeting},\n\n"
+        f"You can log in to STRIVE at {login_url}\n"
+        f"Username: {username}\n"
+        f"Temporary password: {row.password}\n\n"
+        "You'll choose your own password the first time you log in.\n"
+    )
+    return (
+        f"mailto:{quote(row.email, safe='@+')}"
+        f"?subject={quote(PASSWORD_EMAIL_SUBJECT, safe='')}&body={quote(body, safe='')}"
+    )
 
 
 def temporary_passwords_csv(rows) -> str:

@@ -5,6 +5,7 @@ from django.contrib.auth.views import PasswordChangeView, RedirectURLMixin
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import ngettext
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
@@ -722,30 +723,42 @@ def team_import_confirm(request, project_id):
 def passwords(request, project_id):
     """Say how many students would get a temporary password. Nothing is changed here."""
     project = services.get_project_for_instructor(request.user, project_id)
+    plan = setup.plan_temporary_passwords(project, request.user)
+    token = services.issue_generate_token(request.session, project.id) if plan.count else ""
     return render(
-        request,
-        "dashboard/passwords.html",
-        {"project": project, "plan": setup.plan_temporary_passwords(project, request.user)},
+        request, "dashboard/passwords.html", {"project": project, "plan": plan, "token": token}
     )
+
+
+def _never_cached(response):
+    # The only copy of these passwords, so no browser or proxy should keep one.
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @login_required
 @require_POST
 def passwords_generate(request, project_id):
-    """Generate the passwords and send them back once, as a download that isn't cached."""
+    """Generate the passwords and show them once, with an Email link for each student and a CSV."""
     project = services.get_project_for_instructor(request.user, project_id)
     if not setup.plan_temporary_passwords(project, request.user).count:
         messages.info(request, "No students need a temporary password.")
         return redirect("dashboard:passwords", project_id=project.id)
+    if not services.use_generate_token(request.session, project.id, request.POST.get("nonce")):
+        # A reload, or a stale tab: nothing is generated and no passwords are shown.
+        return _never_cached(render(request, "dashboard/passwords_gone.html", {"project": project}))
     try:
         rows = setup.generate_temporary_passwords(project, request.user)
     except setup.ProjectSetupError as error:
         messages.error(request, str(error))
         return redirect("dashboard:passwords", project_id=project.id)
-    response = HttpResponse(
-        setup.temporary_passwords_csv(rows), content_type="text/csv; charset=utf-8"
+    login_url = request.build_absolute_uri(reverse("login"))
+    for row in rows:
+        row.mailto = setup.temporary_password_email_link(row, login_url)
+    return _never_cached(
+        render(
+            request,
+            "dashboard/passwords_result.html",
+            {"project": project, "rows": rows, "csv": setup.temporary_passwords_csv(rows)},
+        )
     )
-    response["Content-Disposition"] = 'attachment; filename="strive-temporary-passwords.csv"'
-    # The only copy of these passwords, so no browser or proxy should keep one.
-    response["Cache-Control"] = "no-store"
-    return response
