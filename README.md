@@ -251,7 +251,7 @@ Defined in [`summaries/schemas.py`](summaries/schemas.py). This is a [shared con
 
 Flags are recomputed once every student's summary has succeeded, and replace the team's earlier flags. After a partial failure they stay as they were until a retry or a full run succeeds. There's one rule so far, `low-requirement-share` in [`dashboard/flags.py`](dashboard/flags.py).
 
-Each student's score is the sum of their verified, requirement-tied claims, weighted **minor 1, moderate 2, major 3**. Their share of the team's total is then compared with an equal share:
+Each student's score counts every artifact they cite in verified, requirement-tied claims once, at the highest significance any of those claims gives it, weighted **minor 1, moderate 2, major 3**. So splitting one PR across several claims doesn't add to a score, and two students who cite the same artifacts at the same significance get the same score. Their share of the team's total is then compared with an equal share:
 
 | Share, compared with an equal share | Result | On a team of 3 |
 |---|---|---|
@@ -262,6 +262,8 @@ Each student's score is the sum of their verified, requirement-tied claims, weig
 The rule only looks at the latest week in which **every student on the team has a summary**, so a missing summary never raises a flag. No flag is raised if a team has fewer than two students or no requirement-tied work that week.
 
 Flags describe observable activity, not character.
+
+To see how much a finished sprint's shares and flags vary from one generation to the next, run `python manage.py flag_stability <team_id> <sprint_id> [--runs 5]`. It regenerates every student's summary for the sprint from the artifacts already ingested, prints each student's share and severity on every run and their spread, then recomputes flags. It calls the LLM on every run and replaces the team's summaries for that sprint, so only run it on a team that's fine to use, such as our own repo or a seeded team.
 
 ### Disputes
 

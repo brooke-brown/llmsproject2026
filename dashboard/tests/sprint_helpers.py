@@ -5,6 +5,7 @@ complete summary for it, so `flaggable_sprint` sets that up too.
 """
 
 from datetime import date, datetime
+from itertools import count
 from zoneinfo import ZoneInfo
 
 from core.models import Sprint
@@ -14,6 +15,15 @@ SPRINT_START = date(2026, 10, 26)
 SPRINT_END = date(2026, 11, 1)
 # After SPRINT_END, so summaries generated then are complete.
 GENERATED_AFTER = datetime(2026, 11, 2, 9, 0, tzinfo=ZoneInfo("America/New_York"))
+
+
+_work_numbers = count(1)
+
+
+def separate_work():
+    """A new artifact ID, so a claim citing it is separate work from every other claim. Shares
+    count each cited artifact once (T-24, #163), so claims that cite nothing would score 0."""
+    return [f"acme/app:pr:{next(_work_numbers)}"]
 
 
 def sprint_for(project, name="Sprint 1", start=SPRINT_START, end=SPRINT_END):
@@ -56,7 +66,7 @@ def give(
             summary=summary,
             text=f"Sample {significance} work",
             category="feature",
-            artifact_ids=[],
+            artifact_ids=separate_work(),
             requirement_ids=[1] if tied else [],
             significance=significance,
             status=status or Claim.Status.VERIFIED,
