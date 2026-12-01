@@ -25,7 +25,7 @@ Reading `directions/` is blocked in `.claude/settings.json`; leave it that way. 
 
 | App | Contents |
 |---|---|
-| `core/` | `User` (custom, has `github_login`), `Course`, `Enrollment`, `Project`, `Sprint`, `Team`, `TeamMembership`, `Repo`, `Requirement`, requirements PDF upload + extraction (pypdf) + LLM split, admin, seed command |
+| `core/` | `User` (custom, has `github_login`), `FailedLogin` (the login limit: failed attempts per username and IP address), `Course`, `Enrollment`, `Project`, `Sprint`, `Team`, `TeamMembership`, `Repo`, `Requirement`, requirements PDF upload + extraction (pypdf) + LLM split, admin, seed command |
 | `ingest/` | `Artifact` model, `ingest(repo, week_start, week_end)` (any range of days, despite the names), co-author parsing, unattributed commits |
 | `summaries/` | `Summary`, `Claim`, `ValidationRun`, LLM prompt, Pydantic claim schema, validator + retry |
 | `dashboard/` | Views, templates, `Flag` and `FlagDispute` models + flag rules, "Generate summaries" button |

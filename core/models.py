@@ -275,3 +275,28 @@ class Requirement(models.Model):
 
     def __str__(self):
         return f"{self.number}. {self.text}"
+
+
+class FailedLogin(models.Model):
+    """Recent failed logins for one username from one IP address, for the login limit.
+
+    One row per pair, so a classmate on another machine can't lock someone out. It holds a
+    count and times, never a password. See core/login_limits.py.
+    """
+
+    username = models.CharField(max_length=150)  # Lowercased, so case doesn't dodge the limit.
+    ip_address = models.CharField(max_length=45, blank=True)
+    count = models.PositiveSmallIntegerField(default=0)
+    first_failure_at = models.DateTimeField()
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["username", "ip_address"], name="core_failedlogin_unique_pair"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.count} failed logins for {self.username} from {self.ip_address or 'unknown'}"
+

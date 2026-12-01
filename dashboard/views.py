@@ -94,6 +94,10 @@ class ChangePasswordView(RedirectURLMixin, PasswordChangeView):
     # Where to go with no `next`, or one on another site.
     next_page = "dashboard:home"
 
+    def get_form_kwargs(self):
+        # The form needs the request for the address that wrong old passwords came from.
+        return {**super().get_form_kwargs(), "request": self.request}
+
     def get_context_data(self, **kwargs):
         return {**super().get_context_data(**kwargs), "password_min_length": settings.PASSWORD_MIN_LENGTH}
 
