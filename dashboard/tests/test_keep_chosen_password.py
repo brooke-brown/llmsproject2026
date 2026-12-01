@@ -38,6 +38,15 @@ def choose_own_password(student, password=OWN_PASSWORD):
     return student
 
 
+def give_temporary_password(student, password=TEMPORARY_PASSWORD):
+    """Put the student where they are after an instructor set a temporary password."""
+    student.set_password(password)
+    student.must_change_password = True
+    student.last_login = None
+    student.save()
+    return student
+
+
 class ChosenPasswordFixture(TemporaryPasswordFixture):
     def setUp(self):
         super().setUp()
@@ -76,11 +85,11 @@ class EditFormTests(ChosenPasswordFixture):
         self.assertIn('name="temporary_password"', self.edit_form(membership))
 
     def test_a_student_with_a_temporary_password_they_have_not_changed_still_gets_the_field(self):
-        setup.set_temporary_password(self.grace, TEMPORARY_PASSWORD)
+        give_temporary_password(self.grace)
         self.assertIn('name="temporary_password"', self.edit_form())
 
     def test_a_new_temporary_password_can_replace_an_unchanged_temporary_one(self):
-        setup.set_temporary_password(self.grace, TEMPORARY_PASSWORD)
+        give_temporary_password(self.grace)
         self.edit(temporary_password="a-newer-Lantern-4471")
         stored = self.stored()
         self.assertTrue(stored.check_password("a-newer-Lantern-4471"))
@@ -123,7 +132,7 @@ class ServiceTests(ChosenPasswordFixture):
     def test_the_service_checks_the_database_not_a_stale_copy(self):
         """The instance was loaded while the temporary password was pending, then the student
         chose their own before the instructor saved."""
-        setup.set_temporary_password(self.grace, TEMPORARY_PASSWORD)
+        give_temporary_password(self.grace)
         stale = User.objects.get(pk=self.grace.pk)
         choose_own_password(User.objects.get(pk=self.grace.pk))
         with self.assertRaises(setup.ProjectSetupError):

@@ -172,8 +172,8 @@ Good to know:
 
 - **A password that breaks a password rule is refused,** with a message naming the rule, and nothing else on the form is saved.
 - **Spaces and line breaks around a password are dropped,** so a pasted one still works. A password of only spaces is refused.
-- **The password is never shown again.** The edit form says only whether the student has logged in and set their own password.
-- **Setting a new one replaces the student's own password,** and they must change it again at their next login. This is how to help a student who is locked out, since there's no password reset by email.
+- **The password is never shown again.** The edit form says only whether the student has set their own password.
+- **A password the student chose is never replaced from the team page.** Once a student has logged in and changed their temporary password, the edit form has no password field and says so, and the service refuses any attempt, so only they can change it. A student who hasn't logged in yet, or still has an unchanged temporary password, can be given a new one. If a student who chose their own forgets it, a site admin resets it in the Django admin, which makes them choose a new one at their next login. There's no password reset by email.
 - **Staff accounts and anyone who's an instructor or TA in any course** can only be given a password in the admin. Typing a password for one on the add form refuses the whole add.
 - **A student also enrolled in a course you don't teach** can only be given a password in the admin, so one course's instructor can't take over an account another course relies on. This applies on both forms, and adding them with the field blank still works.
 - **An existing account with a password and no enrollments** can't be added from the team page, with or without a temporary password, since it could be anyone's. Enroll it in the course in the admin first.
