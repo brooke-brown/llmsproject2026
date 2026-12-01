@@ -68,7 +68,8 @@ class SprintGenerationFixture(TestCase):
         clock = mock.patch("django.utils.timezone.now", return_value=NOW)
         clock.start()
         self.addCleanup(clock.stop)
-        self.ingest = self.patch("ingest.services.ingest", return_value=[])
+        self.ingest = self.patch("ingest.services.fetch")
+        self.save = self.patch("ingest.services.save")
         self.generate = self.patch("summaries.services.generate_sprint_summary")
         self.generate.side_effect = self.save_summary
         self.compute_flags = self.patch("dashboard.flags.compute_flags")
@@ -256,11 +257,13 @@ class RetryBySprintTests(SprintGenerationFixture):
         self.compute_flags.assert_called_once_with(self.team)
 
     def test_the_sprint_is_remembered_for_the_retry(self):
+        from dashboard.models import FailedSummaries
+
         self.fail_for(self.grace)
         self.post(self.ended)
-        remembered = self.client.session["failed_summaries"][str(self.team.id)]
-        self.assertEqual(remembered["sprint_id"], self.ended.id)
-        self.assertEqual(remembered["student_ids"], [self.grace.id])
+        remembered = FailedSummaries.objects.get(team=self.team)
+        self.assertEqual(remembered.sprint, self.ended)
+        self.assertEqual(remembered.student_ids, [self.grace.id])
 
     def test_retrying_writes_only_the_failed_students_for_that_sprint_without_ingesting_again(self):
         self.fail_for(self.grace)
@@ -272,7 +275,9 @@ class RetryBySprintTests(SprintGenerationFixture):
         self.ingest.assert_not_called()
         self.assertEqual([call.args for call in self.generate.call_args_list], [(self.grace, self.team, self.ended)])
         self.assertIn("Generated summaries for 1 student on Team Alpha for Sprint 1", page_messages(response))
-        self.assertNotIn(str(self.team.id), self.client.session.get("failed_summaries", {}))
+        from dashboard.models import FailedSummaries
+
+        self.assertFalse(FailedSummaries.objects.filter(team=self.team).exists())
 
     def test_the_retry_button_shows_after_a_failed_run(self):
         self.fail_for(self.grace)

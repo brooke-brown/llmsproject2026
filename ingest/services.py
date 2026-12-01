@@ -1,5 +1,6 @@
 import os
 import re
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,8 @@ from ingest.models import Artifact
 
 REPORTING_TIME_ZONE = ZoneInfo("America/New_York")
 MAX_DIFF_CHARS = 100_000
+# What a fine-grained GITHUB_TOKEN needs, all read-only. The README lists the same ones.
+TOKEN_PERMISSIONS = "Metadata, Contents, Pull requests and Issues"
 # GitHub's placeholder author for activity from a deleted account.
 DELETED_ACCOUNT_LOGIN = "ghost"
 # A review that's been started but not submitted.
@@ -57,38 +60,77 @@ def ingest(repo: Repo, week_start: date, week_end: date) -> list[Artifact]:
     not if it's pending or by the PR's author. Activity from a deleted GitHub account is
     stored with no author login.
 
-    Running again is how a range is refreshed. PRs, reviews and issues stored for any date
-    pick up changes from GitHub, and each stays one row, so claims citing it keep their
-    links. For the same reason, an artifact that's gone from GitHub stays stored.
+    Running again is how a range is refreshed. Issues stored for any date, and PRs updated on
+    GitHub since the range began along with their reviews, pick up changes from GitHub, and
+    each stays one row, so claims citing it keep their links. GitHub may not update a PR when
+    one of its reviews is dismissed or edited, so that change is only certain to be picked up
+    by running the review's own range again. An artifact that's gone from GitHub stays stored.
 
-    The run is one transaction, so a failure anywhere leaves the stored data as it was. An
-    error from GitHub is raised as an IngestError or one of its subclasses. Its message is
-    written here and never copied from GitHub, so it can't carry the token.
+    This is fetch, then save: every GitHub request is made before the one short transaction
+    that saves, so the database's write lock isn't held while GitHub answers. A failure
+    anywhere leaves the stored data as it was. An error from GitHub is raised as an
+    IngestError or one of its subclasses. Its message is written here and never copied from
+    GitHub, so it can't carry the token.
     """
-    start = datetime.combine(week_start, time.min, tzinfo=REPORTING_TIME_ZONE)
-    end = datetime.combine(week_end + timedelta(days=1), time.min, tzinfo=REPORTING_TIME_ZONE)
-
-    client = github_client()
-    students = list(
-        User.objects.filter(team_memberships__team=repo.team).values_list("github_login", "email")
-    )
-    try:
-        with transaction.atomic():
-            github_repo = client.get_repo(repo.full_name)
-            for commit in _commits_authored_between(github_repo, start, end):
-                _save_commit(repo, commit, students)
-            _rematch_stored_co_authors(repo, students)
-            _save_pulls(repo, github_repo, start, end)
-            _save_issues(repo, github_repo, start, end)
-    except GithubException as error:
-        # `from None` keeps GitHub's response, which could echo the token, out of tracebacks.
-        raise ingest_error(error, repo) from None
-
+    activity = fetch(repo, week_start, week_end)
+    save(activity)
+    start, end = _day_bounds(week_start, week_end)
     return list(
         Artifact.objects.filter(repo=repo, timestamp__gte=start, timestamp__lt=end).order_by(
             "timestamp", "pk"
         )
     )
+
+
+@dataclass
+class FetchedActivity:
+    """A repo's activity as fetch collected it, saved by save with no further GitHub requests.
+
+    Each artifact is an (artifact_id, fields) pair, with fields as the Artifact stores them.
+    """
+
+    repo: Repo
+    artifacts: list[tuple[str, dict]] = field(default_factory=list)
+
+
+def fetch(repo: Repo, week_start: date, week_end: date) -> FetchedActivity:
+    """Makes every GitHub request ingest needs for the range, and none after. Nothing is
+    written, and no transaction is opened, so other users can write meanwhile.
+
+    It reads which artifacts are already stored, to refresh them. Raises an IngestError as
+    ingest does.
+    """
+    start, end = _day_bounds(week_start, week_end)
+    client = github_client()
+    activity = FetchedActivity(repo)
+    try:
+        github_repo = client.get_repo(repo.full_name)
+        for commit in _commits_authored_between(github_repo, start, end):
+            activity.artifacts.append(_commit_artifact(repo, commit))
+        activity.artifacts.extend(_pull_and_review_artifacts(repo, github_repo, start, end))
+        activity.artifacts.extend(_issue_artifacts(repo, github_repo, start, end))
+    except GithubException as error:
+        # `from None` keeps GitHub's response, which could echo the token, out of tracebacks.
+        raise ingest_error(error, repo) from None
+    return activity
+
+
+def save(activity: FetchedActivity) -> None:
+    """Saves what fetch collected in one transaction, all or nothing, making no GitHub requests.
+
+    Co-authors are matched here, against the team as it is when saving, on every stored
+    commit including these.
+    """
+    repo = activity.repo
+    with transaction.atomic():
+        students = list(
+            User.objects.filter(team_memberships__team=repo.team).values_list(
+                "github_login", "email"
+            )
+        )
+        for artifact_id, fields in activity.artifacts:
+            Artifact.objects.update_or_create(repo=repo, artifact_id=artifact_id, defaults=fields)
+        _rematch_stored_co_authors(repo, students)
 
 
 def github_client() -> Github:
@@ -106,10 +148,18 @@ def ingest_error(error: GithubException, repo: Repo) -> IngestError:
     # those, so a 429 arrives as a plain GithubException.
     if isinstance(error, RateLimitExceededException) or error.status == 429:
         return RateLimitError("GitHub's rate limit was reached. Try again later.")
-    if error.status in (401, 403):
+    if error.status == 401:
+        # The token itself was rejected, so no permission would fix it.
         return BadTokenError(
             f"GitHub didn't accept GITHUB_TOKEN for {repo.full_name}. "
-            "Check that it's valid and can read this repo."
+            "Check that it's valid and hasn't expired, or replace it."
+        )
+    if error.status == 403:
+        # A fine-grained token missing a permission gets a 403 on the first request needing it.
+        return BadTokenError(
+            f"GitHub didn't accept GITHUB_TOKEN for {repo.full_name}. "
+            "Check that it's valid and can read this repo, with read-only access to "
+            f"{TOKEN_PERMISSIONS}."
         )
     if error.status == 404:
         return RepoNotFoundError(
@@ -137,26 +187,20 @@ def _commits_authored_between(github_repo, start: datetime, end: datetime) -> li
     ]
 
 
-def _save_commit(repo: Repo, commit, students: list[tuple[str, str]]) -> Artifact:
+def _commit_artifact(repo: Repo, commit) -> tuple[str, dict]:
+    """A commit's artifact, without co-authors, which save matches. Reading `files` makes a
+    request, so it's read here."""
     git_author = commit.commit.author
-    co_author_logins, unmatched_co_authors = _match_co_authors(commit.commit.message, students)
-    artifact, _ = Artifact.objects.update_or_create(
-        repo=repo,
-        artifact_id=f"{repo.full_name}:commit:{commit.sha}",
-        defaults={
-            "type": Artifact.Type.COMMIT,
-            "url": commit.html_url,
-            "timestamp": git_author.date,
-            "title": commit.commit.message,
-            "author_login": commit.author.login if commit.author else "",
-            "git_author_name": git_author.name,
-            "git_author_email": git_author.email,
-            "co_author_logins": co_author_logins,
-            "unmatched_co_authors": unmatched_co_authors,
-            **_diff_fields(commit.files),
-        },
-    )
-    return artifact
+    return f"{repo.full_name}:commit:{commit.sha}", {
+        "type": Artifact.Type.COMMIT,
+        "url": commit.html_url,
+        "timestamp": git_author.date,
+        "title": commit.commit.message,
+        "author_login": commit.author.login if commit.author else "",
+        "git_author_name": git_author.name,
+        "git_author_email": git_author.email,
+        **_diff_fields(commit.files),
+    }
 
 
 def _rematch_stored_co_authors(repo: Repo, students: list[tuple[str, str]]) -> None:
@@ -178,29 +222,39 @@ def _rematch_stored_co_authors(repo: Repo, students: list[tuple[str, str]]) -> N
     Artifact.objects.bulk_update(changed, ["co_author_logins", "unmatched_co_authors"])
 
 
-def _save_pulls(repo: Repo, github_repo, start: datetime, end: datetime) -> None:
-    """Saves the PRs dated in [start, end), and updates any already stored from another week.
+def _pull_and_review_artifacts(
+    repo: Repo, github_repo, start: datetime, end: datetime
+) -> list[tuple[str, dict]]:
+    """The PRs dated in [start, end) and their reviews, plus updates to any already stored.
 
-    Updating those moves a PR out of the week it was first stored in once it merges later.
-    Every PR is listed, since one merged this week can have been opened long ago.
+    Updating those moves a PR out of the range it was first stored in once it merges later.
+    PRs are listed most recently updated first, stopping at the first one last updated before
+    the range. GitHub bumps a PR's updated date when it merges or gets a review, so every
+    PR after that one has nothing new in the range or since, and a late-semester repo isn't
+    listed in full on every run. A PR merged in the range can have been opened long ago.
     """
     stored_ids = _stored_ids(repo, Artifact.Type.PR)
     stored_review_ids = _stored_ids(repo, Artifact.Type.REVIEW)
-    for pull in github_repo.get_pulls(state="all"):
+    artifacts = []
+    for pull in github_repo.get_pulls(state="all", sort="updated", direction="desc"):
+        if pull.updated_at < start:
+            break
         artifact_id = f"{repo.full_name}:pr:{pull.number}"
         timestamp = pull.merged_at or pull.created_at
         if start <= timestamp < end or artifact_id in stored_ids:
-            Artifact.objects.update_or_create(
-                repo=repo,
-                artifact_id=artifact_id,
-                defaults={
-                    "type": Artifact.Type.PR,
-                    "timestamp": timestamp,
-                    **_pull_or_issue_fields(pull),
-                    **_diff_fields(pull.get_files()),
-                },
+            artifacts.append(
+                (
+                    artifact_id,
+                    {
+                        "type": Artifact.Type.PR,
+                        "timestamp": timestamp,
+                        **_pull_or_issue_fields(pull),
+                        **_diff_fields(pull.get_files()),
+                    },
+                )
             )
-        _save_reviews(repo, pull, start, end, stored_review_ids)
+        artifacts.extend(_review_artifacts(repo, pull, start, end, stored_review_ids))
+    return artifacts
 
 
 def _stored_ids(repo: Repo, artifact_type: str) -> set[str]:
@@ -211,60 +265,68 @@ def _stored_ids(repo: Repo, artifact_type: str) -> set[str]:
     )
 
 
-def _save_reviews(
+def _review_artifacts(
     repo: Repo, pull, start: datetime, end: datetime, stored_ids: set[str]
-) -> None:
-    """Saves a PR's reviews submitted in [start, end), and updates any already stored.
+) -> list[tuple[str, dict]]:
+    """A PR's reviews submitted in [start, end), plus updates to any already stored.
 
-    Updating those picks up a review dismissed or edited after its own week. Reviews by
-    the PR's author are left out.
+    Updating those picks up a review dismissed or edited after its own range, but only when
+    its PR is listed, which a later range's run may not do. Reviews by the PR's author are
+    left out.
     """
     # Deleted accounts all share one login, so two of them aren't known to be one person.
     pull_author = _credited_login(pull.user).lower()
+    artifacts = []
     for review in pull.get_reviews():
         submitted = review.submitted_at
         if review.state == PENDING_REVIEW_STATE or submitted is None:
             continue
         reviewer = _credited_login(review.user)
         artifact_id = f"{repo.full_name}:review:{review.id}"
-        in_week_or_stored = start <= submitted < end or artifact_id in stored_ids
-        if in_week_or_stored and (not reviewer or reviewer.lower() != pull_author):
-            Artifact.objects.update_or_create(
-                repo=repo,
-                artifact_id=artifact_id,
-                defaults={
-                    "type": Artifact.Type.REVIEW,
-                    "url": review.html_url,
-                    "timestamp": submitted,
-                    # GitHub sends a null body when the reviewer wrote nothing.
-                    "body": review.body or "",
-                    "author_login": reviewer,
-                    "review_state": review.state,
-                },
+        in_range_or_stored = start <= submitted < end or artifact_id in stored_ids
+        if in_range_or_stored and (not reviewer or reviewer.lower() != pull_author):
+            artifacts.append(
+                (
+                    artifact_id,
+                    {
+                        "type": Artifact.Type.REVIEW,
+                        "url": review.html_url,
+                        "timestamp": submitted,
+                        # GitHub sends a null body when the reviewer wrote nothing.
+                        "body": review.body or "",
+                        "author_login": reviewer,
+                        "review_state": review.state,
+                    },
+                )
             )
+    return artifacts
 
 
-def _save_issues(repo: Repo, github_repo, start: datetime, end: datetime) -> None:
-    """Saves the issues created in [start, end), and updates any already stored.
+def _issue_artifacts(
+    repo: Repo, github_repo, start: datetime, end: datetime
+) -> list[tuple[str, dict]]:
+    """The issues created in [start, end), plus updates to any already stored.
 
-    Every issue is listed, since a stored one can have been edited before this week, which
+    Every issue is listed, since a stored one can have been edited before this range, which
     GitHub's `since` would filter out. The PRs GitHub also lists as issues are left out.
     """
     stored_ids = _stored_ids(repo, Artifact.Type.ISSUE)
-    for issue in github_repo.get_issues(state="all"):
-        artifact_id = f"{repo.full_name}:issue:{issue.number}"
-        if issue.pull_request is None and (
-            start <= issue.created_at < end or artifact_id in stored_ids
-        ):
-            Artifact.objects.update_or_create(
-                repo=repo,
-                artifact_id=artifact_id,
-                defaults={
-                    "type": Artifact.Type.ISSUE,
-                    "timestamp": issue.created_at,
-                    **_pull_or_issue_fields(issue),
-                },
-            )
+    return [
+        (
+            f"{repo.full_name}:issue:{issue.number}",
+            {
+                "type": Artifact.Type.ISSUE,
+                "timestamp": issue.created_at,
+                **_pull_or_issue_fields(issue),
+            },
+        )
+        for issue in github_repo.get_issues(state="all")
+        if issue.pull_request is None
+        and (
+            start <= issue.created_at < end
+            or f"{repo.full_name}:issue:{issue.number}" in stored_ids
+        )
+    ]
 
 
 def _pull_or_issue_fields(item) -> dict[str, str]:

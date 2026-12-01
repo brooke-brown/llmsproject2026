@@ -89,13 +89,14 @@ ValidationRun    → per-run log: first-pass rate, retries, drop rate
 Flag             → Team + Sprint: each finished sprint keeps its own flags
 FlagDispute      → Team + student + rule + Sprint: finds its flag by these, so it survives flags being recomputed
 GenerationRun    → Team: exists only while its summaries are generating; holds progress (students, done, failures)
+FailedSummaries  → Team + Sprint: the students whose summaries failed in the team's latest run, saved so any instructor or TA can retry; cleared once every student succeeds
 ```
 
 - **Teams belong to a project, not the course.** Classes that reshuffle teams per project get new teams per project; a semester-long class has one project with one set of teams. Past projects' teams and reports are never edited.
 - Reusing teams in a later project is a UI feature ("Copy teams from a previous project"), not a schema change.
 - **Roles live on `Enrollment`, never on `User`.** One person can be a TA in one course and a student in another.
 - **Every user has `User.github_login`.** It's how commits, PRs and reviews are matched to students.
-- **`User.must_change_password`** is set by a temporary password or a password set in the admin, and cleared when the user changes it. Until then, middleware keeps them on the password change page.
+- **`User.must_change_password`** is set by a temporary password or a password set in the admin, and cleared when the user changes it. Until then, middleware keeps them on the password change page. A student who has logged in with no change pending has chosen their own password (`User.has_set_own_password`), and no dashboard page or service replaces it: `set_temporary_password` refuses, and only a site admin can reset it in the Django admin.
 - **A team has one repo**, enforced on the dashboard. `Repo` stays its own table and the admin isn't restricted, so code that reads a team's repos must still handle several.
 - Use the word **"Team"** everywhere (code, UI, issues), never "group."
 - Later, optional: `joined_at`/`left_at` on `TeamMembership` for students who switch or drop mid-project.
@@ -108,7 +109,7 @@ Built, and what `main` does today:
 - Requirements PDF (or pasted text) → `Requirement` rows an instructor can edit on the sprint's page or in admin; requirement tags + significance on claims; the course overview's Requirements panel shows the requirements of the sprint it's on
 - "Generate summaries" button, one per team on the course overview, which calls `ingest` once per repo for the chosen sprint, then `generate_sprint_summary` once per student; flags are recomputed once every student has succeeded. A team can only have one run at a time (`GenerationRun`). A summary written before its sprint ended (`Summary.is_partial`) is labelled in progress, counts toward the team page's shares, and never counts toward flags until the sprint is generated again
 - Validator, retry, drop + "N couldn't be verified" note, `ValidationRun` logging
-- 1–2 flag rules, based on share of requirement-tied claims weighted by significance
+- 1–2 flag rules, based on share of requirement-tied work: each artifact a student cites in verified, requirement-tied claims counts once, at the highest significance they give it (T-24, #163)
 - Pages: course overview (teams, flagged ones first, labels only) → team (flag reasons, students and their summaries, and each student's offline contributions) → summary (claims with GitHub links and the unverified note, then the student's offline contributions in that sprint, labelled self-reported). Offline contributions come from `contributions.services.contributions_for` and are styled apart from claims (US-35, #112)
 
 ## Beta scope
@@ -127,10 +128,13 @@ Each item is a GitHub issue. Read the issue before starting; it has the acceptan
 
 **Setup at scale:** CSV import of teams and students (#126, built: instructors upload on the project's edit page, preview, then confirm), and generating temporary passwords in bulk (#127, built: the project's edit page downloads a CSV once, never stored).
 
+**Side menu (US-56, #174):** built. The header's ☰ Menu button opens a panel listing staff courses and their projects (Overview for all staff; Edit project and Import teams and students for instructors), My projects for students, then Change password and Log out. Its links are in `dashboard/_menu_links.html`, fed by `nav_menu_courses` from `dashboard.context.navigation` in a fixed two queries; `/menu/` shows the same links without JavaScript. US-57 to US-60 add their links there. Tests that check a whole page for a course or project name should check `main_html(response)` instead.
+
 **Student side:** student logins (#102, #106: built, with instructors setting temporary passwords on the team page), the student home (#107), flag disputes (#108, #109, with the `FlagDispute` model already built), offline contributions (#104, #110–#112) and peer evaluations (#105, #113–#115). Built so far:
 - Disputes (US-32): instructors see disputes on the team page and keep or withdraw the flag. A withdrawn flag no longer counts toward a team being flagged; teams with an open dispute sort right after flagged ones.
 - Opening a peer evaluation (US-36): instructors open, re-time, close and delete evaluations in the Peer evaluations panel on "Edit project". One per project can be open at a time; it's open while now is before `closes_at`, and one with ratings can't be deleted. Logic is in `peereval/services.py`.
 - Rating teammates (US-37): the student home links to a project's open evaluation, where a student rates each teammate (never themselves) on every question, with an optional comment, and can change a rating until it closes. Students never see any scores or comments, including their own once it closes. `save_rating` checks `closes_at` under the evaluation's row lock.
+- Teammates' flags (US-51, changing US-30): the student home puts a flag icon next to a teammate with a raised flag in the project's latest ended sprint, labelled "Flagged in <sprint>". Warnings, withdrawn flags and earlier sprints show nothing. Students never see a teammate's flag reason, severity, dispute, shares or summaries. Logic is `dashboard.services.flagged_students`.
 - Disputing a flag (US-31): students dispute a flag about them from the student home, and edit the dispute until it's decided. The page is at `teams/<id>/flags/<rule>/<sprint_id>/dispute/`, never `Flag.pk`, because `compute_flags` replaces flags on every run. A decided dispute stays readable after its flag is no longer raised; an open one is hidden.
 
 **Later, with no issues yet:** polished per-requirement progress view, numeric diff checks, GitHub OAuth login, consent, background jobs, "paired with" detection.

@@ -15,7 +15,7 @@ from core.models import Course, Enrollment, Project, Repo, Requirement, Team, Te
 from summaries.models import Summary
 
 from .sprint_helpers import sprint_for
-from .test_course_overview import enroll, make_user, overview_url, team_url
+from .test_course_overview import enroll, main_html, make_user, overview_url, team_url
 
 Role = Enrollment.Role
 
@@ -122,7 +122,8 @@ class ProjectSetupPageTests(SetupUiFixture):
     def test_overview_has_an_edit_project_link_for_each_project(self):
         response = self.overview()
 
-        self.assertContains(response, "Edit project", count=2)
+        # On the page itself: the side menu has its own Edit project links.
+        self.assertEqual(main_html(response).count("Edit project"), 2)
         self.assertNotContains(response, "Project setup")
         self.assertContains(response, f'href="{setup_url(self.project.id)}"')
         self.assertContains(response, f'href="{setup_url(self.other_project.id)}"')

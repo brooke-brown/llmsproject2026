@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.db.models import Count
 from django.contrib.auth.decorators import login_required
@@ -35,6 +36,13 @@ def home(request):
     return render(
         request, "dashboard/home.html", {"courses": courses, "student_courses": student_courses}
     )
+
+
+@login_required
+@require_GET
+def menu(request):
+    # The links come from the navigation context processor, as they do for the panel.
+    return render(request, "dashboard/menu.html")
 
 
 @login_required
@@ -90,6 +98,9 @@ class ChangePasswordView(RedirectURLMixin, PasswordChangeView):
         # The form needs the request for the address that wrong old passwords came from.
         return {**super().get_form_kwargs(), "request": self.request}
 
+    def get_context_data(self, **kwargs):
+        return {**super().get_context_data(**kwargs), "password_min_length": settings.PASSWORD_MIN_LENGTH}
+
     def form_valid(self, form):
         response = super().form_valid(form)
         messages.success(self.request, "Your password was changed.")
@@ -111,7 +122,7 @@ def course_overview(request, course_id):
                 course, services.parse_ids(request.GET.getlist("sprint"))
             ),
             "generating_team_ids": services.generating_team_ids(course),
-            "retry_team_ids": services.team_ids_to_retry(request.session),
+            "retry_team_ids": services.team_ids_to_retry(course),
             "can_set_up": services.is_course_instructor(request.user, course),
             # The overview's forms return here, keeping the sprints chosen in its menus.
             "next": request.get_full_path(),
@@ -236,7 +247,7 @@ def generate_team_summaries(request, team_id):
 def retry_failed_summaries(request, team_id):
     team = services.get_team_for_staff(request.user, team_id)
     try:
-        generation = services.retry_failed_summaries(team, request.session)
+        generation = services.retry_failed_summaries(team)
     except services.GenerationError as error:
         return _show_refusal(request, team, error)
     if generation is None:
