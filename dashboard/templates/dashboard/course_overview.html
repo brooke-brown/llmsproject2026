@@ -117,8 +117,27 @@
   </div>
 </section>
 {% empty %}
-<p>No projects in this course yet. {% if can_set_up %}Create one with New project.{% else %}An instructor needs to create one.{% endif %}</p>
+<p>No projects in this course yet. {% if can_set_up %}<a href="{% url 'dashboard:project_create' course.id %}">Create the first project</a>.{% else %}An instructor needs to create one.{% endif %}</p>
 {% endfor %}
+{% if can_set_up %}
+<section class="setup-panel course-settings">
+  <h2>Course</h2>
+  {% url 'dashboard:course_rename' course.id as course_rename_url %}
+  {% if editing %}
+  {% include "dashboard/_name_edit.html" with action=course_rename_url name=course.name cancel_url=next next=next label="Course name" %}
+  {% else %}
+  <p class="titled">{{ course.name }} <a class="edit-link" href="{{ rename_link }}">rename</a></p>
+  {% endif %}
+  {% if projects %}
+  <p class="keynote">To delete this course, delete its projects first.</p>
+  {% else %}
+  <form action="{% url 'dashboard:course_delete' course.id %}" method="post" onsubmit="return confirm('Delete {{ course.name|escapejs }}? Its instructors, TAs and students are taken off it, and keep their accounts.')">
+    {% csrf_token %}
+    <button type="submit" class="outline">Delete course</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 {% if generating_team_ids %}<div hidden data-generating-status="{% url 'dashboard:course_generating_status' course.id %}" data-team-ids="{{ generating_team_ids|join:',' }}"></div>{% endif %}
 <script>
   // Generating runs inside the request and can take minutes, so show that it's working. Every
