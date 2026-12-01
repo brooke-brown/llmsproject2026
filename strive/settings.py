@@ -11,23 +11,35 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
+# Deployment settings come from the environment. See .env.example and
+# https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
-# The fallback is for local development and tests only. Deployments must set
-# DJANGO_SECRET_KEY in the environment.
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'django-insecure-local-development-only')
+# Off unless set to a true value: a debug page shows each frame's local variables, which can
+# hold student artifacts and summaries.
+DEBUG = os.environ.get('DJANGO_DEBUG', '').strip().lower() in {'1', 'true', 'yes', 'on'}
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+ALLOWED_HOSTS = [
+    host.strip() for host in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(',') if host.strip()
+]
 
-ALLOWED_HOSTS = []
+# The development key is only for debug runs and the test suite, which runs with debug off.
+# Anything else refuses to start without a real key.
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '').strip()
+if not SECRET_KEY:
+    if not (DEBUG or sys.argv[1:2] == ['test']):
+        raise ImproperlyConfigured(
+            'Set DJANGO_SECRET_KEY in the environment, or set DJANGO_DEBUG=1 for local development.'
+        )
+    SECRET_KEY = 'django-insecure-local-development-only'
 
 
 # Application definition
@@ -86,9 +98,10 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
-        # A run holds a transaction for its whole GitHub pull, so other writes wait for it rather
-        # than fail: a login, a message, another team's run. Taking the write lock up front
-        # means waiting works, since SQLite fails a read that turns into a write at once.
+        # A run saves its GitHub pull in one short transaction, after fetching, so other writes
+        # wait for it rather than fail: a login, a message, another team's run. Taking the
+        # write lock up front means waiting works, since SQLite fails a read that turns into a
+        # write at once.
         'OPTIONS': {'timeout': 60, 'transaction_mode': 'IMMEDIATE'},
     }
 }

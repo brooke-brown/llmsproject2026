@@ -78,9 +78,14 @@ def fake_pull(
     files=None,
     reviews=(),
 ):
-    """A PR as PyGithub lists it. Its files and reviews each need a separate call."""
+    """A PR as PyGithub lists it. Its files and reviews each need a separate call.
+
+    As on GitHub, a submitted review bumps the PR's updated date, so by default it's the
+    latest of its creation, merge and reviews.
+    """
     state = "closed" if merged or closed else "open"
-    updated = updated or merged or created
+    submitted = [review.submitted_at for review in reviews if review.submitted_at is not None]
+    updated = updated or max([created, *([merged] if merged else []), *submitted])
     user = github_user(login)
     url = f"https://github.com/{FULL_NAME}/pull/{number}"
     changed_files = [fake_file()] if files is None else files

@@ -932,7 +932,7 @@ class AddRepoTests(TeamSetupFixture):
         self.assertEqual(self.get_repo.call_args.args[0], "acme/app")
 
     def test_adding_doesnt_pull_any_activity(self):
-        with mock.patch("ingest.services.ingest") as ingest:
+        with mock.patch("ingest.services.fetch") as ingest:
             self.add()
 
         ingest.assert_not_called()
@@ -1307,7 +1307,8 @@ class EndToEndTests(TestCase):
             mock.patch.dict(os.environ, {"GITHUB_TOKEN": TOKEN}),
             mock.patch("github.Github.get_repo"),
             mock.patch("django.utils.timezone.now", return_value=NOW),
-            mock.patch("ingest.services.ingest", side_effect=self.pull_one_pr),
+            mock.patch("ingest.services.fetch", side_effect=self.pull_one_pr),
+            mock.patch("ingest.services.save"),
             mock.patch(
                 "summaries.services.generate_claims",
                 return_value=[

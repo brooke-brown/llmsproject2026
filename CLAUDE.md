@@ -167,7 +167,7 @@ There is **no chat interface**, in the alpha or later. Users only see validated 
   - Line coverage: <percent>% (<covered>/<total> lines)
   - Branch coverage: <percent>% (<covered>/<total>)
   ```
-  Get the numbers with `coverage run manage.py test`, then `coverage json -q -o coverage.json`, and read `totals` in `coverage.json` (`covered_lines`/`num_statements`, `covered_branches`/`num_branches`). `.coveragerc` sets what's measured: don't override it.
+  Get the numbers with `coverage run manage.py test`, then `coverage json -q -o coverage.json`, and read `totals` in `coverage.json` (`covered_lines`/`num_statements`, `covered_branches`/`num_branches`). `.coveragerc` sets what's measured: don't override it. CI (`.github/workflows/tests.yml`) runs the suite on every PR and prints this section in its job summary, ready to copy; locally, `python manage.py test_metrics` prints it (see the README's Testing section).
 - One person merges migrations at a time.
 - Use `Co-authored-by:` trailers when pairing. STRIVE credits pair programming from them, and our own repo is test data.
 - Fixture for working in parallel: `ingest/fixtures/sample_artifacts.json`.
