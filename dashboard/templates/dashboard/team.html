@@ -147,7 +147,7 @@
   {% elif not legend %}
   <p class="why">No requirement-tied work to compare in {{ sprint.name }}.</p>
   {% else %}
-  <p class="why">Percentages are each student's share of the team's requirement-tied work in {{ sprint.name }} ({{ sprint.start_date|date:"M j" }} – {{ sprint.end_date|date:"M j, Y" }}), weighted by significance. Requirement tags and significance are LLM judgments.{% if in_progress_through %} This sprint's summaries are partial, so these shares may change, and flags don't use them.{% endif %}</p>
+  <p class="why">Percentages are each student's share of the team's requirement-tied work in {{ sprint.name }} ({{ sprint.start_date|date:"M j" }} – {{ sprint.end_date|date:"M j, Y" }}), weighted by significance, with each cited artifact counted once. Requirement tags and significance are LLM judgments.{% if in_progress_through %} This sprint's summaries are partial, so these shares may change, and flags don't use them.{% endif %}</p>
   <div class="pie-wrap">
     <svg class="pie" viewBox="0 0 100 100" role="img" aria-label="Pie chart of each student's share of the team's requirement-tied work">
       {% for membership in legend %}{% if membership.pie %}
