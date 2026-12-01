@@ -331,3 +331,83 @@ class DeleteCourseTests(CourseFixture):
         response = client.post(delete_url(self.course.id))
         self.assertEqual(response.status_code, 403)
         self.assertTrue(Course.objects.filter(pk=self.course.pk).exists())
+
+
+class CoursesPageWithOneCourseTests(CourseFixture):
+    """Review of #185: someone with one course skips the Courses page, so its Add course button
+    was out of reach. Logging in still skips it; the explicit links to it open it."""
+
+    def all_courses_url(self):
+        return home_url() + "?all=1"
+
+    def test_logging_in_still_skips_to_the_only_course(self):
+        response = self.client_for(self.instructor).get(home_url())
+        self.assertRedirects(response, overview_url(self.course.id))
+
+    def test_the_courses_link_opens_the_page_with_add_course(self):
+        client = self.client_for(self.instructor)
+        header = client.get(overview_url(self.course.id)).content.decode()
+        self.assertIn(f'href="{self.all_courses_url()}">Courses</a>', header)
+
+        response = client.get(self.all_courses_url())
+        self.assertEqual(response.status_code, 200)
+        main = main_html(response)
+        self.assertIn(f'href="{create_url()}"', main)
+        self.assertIn(f'href="{overview_url(self.course.id)}"', main)
+
+    def test_a_ta_with_one_course_sees_the_page_without_add_course(self):
+        response = self.client_for(self.ta).get(self.all_courses_url())
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(f'href="{create_url()}"', main_html(response))
+
+    def test_a_student_is_still_sent_to_their_projects(self):
+        response = self.client_for(self.student).get(self.all_courses_url())
+        self.assertRedirects(response, reverse("dashboard:student_home"))
+
+    def test_the_new_course_page_leads_back_to_the_courses_page(self):
+        main = main_html(self.client_for(self.instructor).get(create_url()))
+        self.assertEqual(main.count(f'href="{self.all_courses_url()}"'), 1)  # Cancel
+        page = self.client_for(self.instructor).get(create_url()).content.decode()
+        self.assertIn(f'<a href="{self.all_courses_url()}">Courses</a> / New course', page)
+
+
+class RenameKeepsSprintsTests(CourseFixture):
+    """Review of #185: renaming returns to the overview with the sprints chosen in its menus."""
+
+    def setUp(self):
+        self.chosen = overview_url(self.course.id) + "?sprint=7&sprint=9"
+
+    def test_the_rename_link_keeps_the_chosen_sprints(self):
+        main = main_html(self.client_for(self.instructor).get(self.chosen))
+        self.assertIn(f'href="{self.chosen.replace("&", "&amp;")}&amp;edit=1"', main)
+
+    def test_the_rename_form_returns_to_the_chosen_sprints(self):
+        main = main_html(self.client_for(self.instructor).get(self.chosen + "&edit=1"))
+        escaped = self.chosen.replace("&", "&amp;")
+        self.assertIn(f'name="next" value="{escaped}"', main)
+        self.assertIn(f'<a href="{escaped}">Cancel</a>', main)
+        # The other forms on the page don't reopen the rename field either.
+        self.assertNotIn('value="' + escaped + '&amp;edit=1"', main)
+
+    def test_renaming_returns_to_the_chosen_sprints(self):
+        response = self.client_for(self.instructor).post(
+            rename_url(self.course.id), {"name": "Renamed", "next": self.chosen}
+        )
+        self.assertRedirects(response, self.chosen, fetch_redirect_response=False)
+
+    def test_a_refused_rename_returns_to_the_chosen_sprints(self):
+        response = self.client_for(self.instructor).post(
+            rename_url(self.course.id), {"name": " ", "next": self.chosen}
+        )
+        self.assertRedirects(response, self.chosen, fetch_redirect_response=False)
+
+    def test_another_sites_next_is_ignored(self):
+        response = self.client_for(self.instructor).post(
+            rename_url(self.course.id), {"name": "Renamed", "next": "https://example.com/"}
+        )
+        self.assertRedirects(response, overview_url(self.course.id), fetch_redirect_response=False)
+
+    def test_the_rename_field_uses_the_shared_name_form(self):
+        main = main_html(self.client_for(self.instructor).get(self.chosen + "&edit=1"))
+        self.assertIn('class="name-edit"', main)
+        self.assertIn('aria-label="Course name"', main)

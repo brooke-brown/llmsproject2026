@@ -25,12 +25,13 @@ from .models import FlagDispute
 
 @login_required
 def home(request):
-    # Login lands here, so this is also what sends each person to the right place.
+    # Login lands here, so this is also what sends each person to the right place. Links that
+    # mean this page, such as the header's Courses, add ?all=1 so one course doesn't skip it.
     courses = services.course_cards(request.user)
     student_courses = services.student_courses(request.user)
     if student_courses and not courses:
         return redirect("dashboard:student_home")
-    if len(courses) == 1 and not student_courses:
+    if len(courses) == 1 and not student_courses and request.GET.get("all") != "1":
         return redirect("dashboard:course_overview", course_id=courses[0].id)
     return render(
         request, "dashboard/home.html", {"courses": courses, "student_courses": student_courses}
@@ -102,6 +103,9 @@ class ChangePasswordView(RedirectURLMixin, PasswordChangeView):
 @login_required
 def course_overview(request, course_id):
     course = services.get_course_for_staff(request.user, course_id)
+    query = request.GET.copy()
+    query.pop("edit", None)
+    back = _with_query(request.path, query)
     for result in services.take_run_results(request.session):
         add_message = messages.success if result["succeeded"] else messages.error
         add_message(request, result["message"])
@@ -117,8 +121,10 @@ def course_overview(request, course_id):
             "retry_team_ids": services.team_ids_to_retry(request.session),
             "can_set_up": services.is_course_instructor(request.user, course),
             "editing": request.GET.get("edit") == "1",
-            # The overview's forms return here, keeping the sprints chosen in its menus.
-            "next": request.get_full_path(),
+            # The overview's forms return here, keeping the sprints chosen in its menus but
+            # not the open rename field.
+            "next": back,
+            "rename_link": _with_query(request.path, query, edit="1"),
         },
     )
 
@@ -192,6 +198,13 @@ def team(request, team_id):
             "editing_membership_id": services.parse_id(request.GET.get("edit_student")),
         },
     )
+
+
+def _with_query(path, query, **extra):
+    """The path with the query, plus any extra parameters."""
+    query = query.copy()
+    query.update(extra)
+    return f"{path}?{query.urlencode()}" if query else path
 
 
 def _redirect_back(request, default):
@@ -320,7 +333,7 @@ def course_rename(request, course_id):
         messages.error(request, str(error))
     else:
         messages.success(request, f"Renamed the course to {course.name}.")
-    return redirect("dashboard:course_overview", course_id=course.id)
+    return _redirect_back(request, redirect("dashboard:course_overview", course_id=course.id))
 
 
 @login_required

@@ -122,15 +122,11 @@
 {% if can_set_up %}
 <section class="setup-panel course-settings">
   <h2>Course</h2>
+  {% url 'dashboard:course_rename' course.id as course_rename_url %}
   {% if editing %}
-  <form class="compact wide" action="{% url 'dashboard:course_rename' course.id %}" method="post">
-    {% csrf_token %}
-    <input type="text" name="name" value="{{ course.name }}" maxlength="200" aria-label="Course name" required autofocus>
-    <button type="submit" class="primary">Save</button>
-    <a href="{% url 'dashboard:course_overview' course.id %}">Cancel</a>
-  </form>
+  {% include "dashboard/_name_edit.html" with action=course_rename_url name=course.name cancel_url=next next=next label="Course name" %}
   {% else %}
-  <p class="titled">{{ course.name }} <a class="edit-link" href="{% url 'dashboard:course_overview' course.id %}?edit=1">rename</a></p>
+  <p class="titled">{{ course.name }} <a class="edit-link" href="{{ rename_link }}">rename</a></p>
   {% endif %}
   {% if projects %}
   <p class="keynote">To delete this course, delete its projects first.</p>
