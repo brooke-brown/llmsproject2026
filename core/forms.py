@@ -19,6 +19,11 @@ class ChangePasswordForm(PasswordChangeForm):
     """Requires a password that really is new, since whoever set a temporary one knows it,
     and ends any forced change on saving."""
 
+    def validate_password_for_user(self, user, password_field_name="new_password2"):
+        # Django checks the confirm field, so its errors would show under that one. The rules are
+        # about the new password, so they're shown, and attached, under the new password field.
+        super().validate_password_for_user(user, "new_password1")
+
     def clean(self):
         cleaned_data = super().clean()
         # Only still here if the two new passwords matched and passed the validators.

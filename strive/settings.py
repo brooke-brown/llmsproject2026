@@ -104,12 +104,15 @@ LOGOUT_REDIRECT_URL = 'login'
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
 
+# The shortest password allowed. The password change page's checklist shows the same number.
+PASSWORD_MIN_LENGTH = 8
+
+# Three rules, so a password that is long enough, not all digits and not a common one is fine.
+# There is no "too similar to your username" rule: it rejected passwords people could remember.
 AUTH_PASSWORD_VALIDATORS = [
     {
-        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
-    },
-    {
         'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'OPTIONS': {'min_length': PASSWORD_MIN_LENGTH},
     },
     {
         'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',

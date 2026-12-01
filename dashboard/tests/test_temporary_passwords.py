@@ -48,12 +48,12 @@ def password_change_url():
 
 
 def rule_cases(github_login):
-    """A password that breaks each of Django's rules, with the words naming the rule."""
+    """A password that breaks each of the password rules, with the words naming the rule. The
+    login isn't used any more: there is no rule against a password like the username (US-55)."""
     return [
         (REJECTED_PASSWORD, "too short"),
         ("password123", "too common"),
         ("83749283749", "entirely numeric"),
-        (f"{github_login}1", "too similar"),
     ]
 
 
