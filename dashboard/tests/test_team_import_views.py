@@ -19,7 +19,7 @@ from github import UnknownObjectException
 
 from core.models import Enrollment, Repo, Team, TeamMembership
 
-from .test_course_overview import enroll, make_user
+from .test_course_overview import enroll, main_html, make_user
 from .test_generate_summary import page_messages
 from .test_team_setup import TeamSetupFixture
 
@@ -60,8 +60,10 @@ def upload(text=GOOD, name="teams.csv"):
 class ImportPageTests(TeamSetupFixture):
     def test_the_edit_project_teams_panel_has_an_import_button(self):
         page = self.client.get(reverse("dashboard:project_setup", args=[self.project.id]))
-        self.assertContains(page, "Import from CSV")
-        self.assertContains(page, import_url(self.project.id))
+        # Only <main>: the side menu links every project's import page on every page.
+        main = main_html(page)
+        self.assertIn("Import teams and students", main)
+        self.assertIn(import_url(self.project.id), main)
 
     def test_the_upload_page_shows_the_expected_columns_and_a_template(self):
         page = self.client.get(import_url(self.project.id))
