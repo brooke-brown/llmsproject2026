@@ -131,7 +131,11 @@ Documented in [`.env.example`](.env.example). Keep real values in `.env`, which 
 | `LLM_API_KEY` | Generate summaries, requirements import | Anthropic API key |
 | `LLM_MODEL` | Optional | Defaults to `claude-opus-5-5` |
 | `SEED_PASSWORD` | `manage.py seed` | The command refuses to run if it's empty or still `replace-me` |
-| `DJANGO_SECRET_KEY` | Deployments | Falls back to an insecure development key when unset |
+| `DJANGO_DEBUG` | Local development | Debug is off unless this is `1`, `true`, `yes` or `on`. Set it to `1` in your local `.env`; never in a deployment |
+| `DJANGO_ALLOWED_HOSTS` | Deployments | Comma-separated host names, such as `strive.example.edu`. Empty when unset, which is fine for `runserver` with debug on |
+| `DJANGO_SECRET_KEY` | Deployments | With debug off, the app refuses to start without it. With debug on, and in the test suite, it falls back to an insecure development key |
+
+If you pulled this change into an existing `.env`, add `DJANGO_DEBUG=1` to it, or `runserver` stops with a message asking for `DJANGO_SECRET_KEY`.
 
 ### GitHub token
 
@@ -349,7 +353,7 @@ python manage.py test                 # everything
 python manage.py test summaries       # one app
 ```
 
-The tests don't need API keys or a `.env` file.
+The tests don't need API keys or a `.env` file. They run with debug off, as a deployment does, and use the development secret key.
 
 To measure coverage:
 
@@ -421,7 +425,7 @@ None of this is built yet, except the `FlagDispute` model and [student logins](#
 
 ## Known limits of the alpha
 
-- **Local development settings only:** `strive/settings.py` has `DEBUG = True` and an empty `ALLOWED_HOSTS`, so it needs changes before it can be deployed.
+- **SQLite only:** the database is a local SQLite file. Debug, allowed hosts and the secret key come from the environment (see [Environment variables](#environment-variables)).
 - **One shared GitHub token:** every repo is read with `GITHUB_TOKEN`, and there's no GitHub OAuth login yet. A fine-grained, read-only token (see [GitHub token](#github-token)) limits what it can do.
 - **Summaries run inside the web request,** because there are no background jobs.
 - **Long diffs are cut:** up to 100,000 characters of a diff are stored and at most 4,000 go into the prompt, or fewer in a busy week. The LLM may judge large changes from only part of the diff.

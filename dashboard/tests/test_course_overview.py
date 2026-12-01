@@ -28,6 +28,13 @@ def enroll(user, course, role):
     return Enrollment.objects.create(user=user, course=course, role=role)
 
 
+def main_html(response):
+    """The page's <main>, without the header and side menu (US-56), which list the user's
+    courses and projects on every page."""
+    content = response.content.decode()
+    return content[content.index("<main") : content.index("</main>")]
+
+
 def overview_url(course_id):
     return reverse("dashboard:course_overview", args=[course_id])
 

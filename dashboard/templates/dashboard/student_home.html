@@ -16,7 +16,8 @@
       </header>
       <ul class="people">
         {% for teammate in membership.teammates %}
-        <li>{{ teammate.display_name }}</li>
+        {# Only that a teammate was flagged, never why (US-51). #}
+        <li>{{ teammate.display_name }}{% if teammate.flagged_in %} <span class="teammate-flag" role="img" tabindex="0" aria-label="Flagged in {{ teammate.flagged_in.name }}" data-tooltip="Flagged in {{ teammate.flagged_in.name }}">⚑</span>{% endif %}</li>
         {% empty %}
         <li>No teammates yet.</li>
         {% endfor %}

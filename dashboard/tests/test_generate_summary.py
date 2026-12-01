@@ -29,6 +29,8 @@ from .sprint_helpers import sprint_for
 from .test_course_overview import enroll, make_user, overview_url, team_url
 from .test_show_flags import article_containing
 
+REAL_SAVE = ingest_services.save  # Kept before setUp replaces it, for tests that save for real.
+
 Role = Enrollment.Role
 NEW_YORK = ZoneInfo("America/New_York")
 NOW = datetime(2026, 11, 2, 12, 0, tzinfo=NEW_YORK)
@@ -96,7 +98,9 @@ class TeamGenerationFixture(TestCase):
         clock.start()
         self.addCleanup(clock.stop)
 
-        self.ingest = self.patch("ingest.services.ingest", return_value=[])
+        # The GitHub pull: fetch makes the requests, then save stores them.
+        self.ingest = self.patch("ingest.services.fetch")
+        self.save = self.patch("ingest.services.save")
         self.generate = self.patch("summaries.services.generate_sprint_summary")
         self.generate.side_effect = self.save_summary
 
@@ -352,23 +356,36 @@ class GenerateValidationTests(TeamGenerationFixture):
 class IngestFailureTests(TeamGenerationFixture):
     """US-8 (#24): staff can tell why a refresh failed, and a failure changes nothing."""
 
-    def fail_ingest_on_last_repo(self, error):
-        """Stores an artifact for each repo before the last one, then fails on the last."""
+    def fail_ingest_on_last_repo(self, error, when="fetch"):
+        """Fetches an artifact for each repo before the last one, then fails on the last, while
+        fetching or while saving. The real save runs, so an earlier repo's artifact would be
+        stored if anything were saved."""
         last_repo = list(services.team_repos(self.team))[-1]
 
-        def ingest(repo, week_start, week_end):
-            if repo == last_repo:
+        def fetch(repo, first_day, last_day):
+            if repo == last_repo and when == "fetch":
                 raise error
-            Artifact.objects.create(
-                repo=repo,
-                artifact_id=f"{repo.full_name}:pr:1",
-                type=Artifact.Type.PR,
-                url=f"https://github.com/{repo.full_name}/pull/1",
-                timestamp=NOW,
+            return ingest_services.FetchedActivity(
+                repo,
+                [
+                    (
+                        f"{repo.full_name}:pr:1",
+                        {
+                            "type": Artifact.Type.PR,
+                            "url": f"https://github.com/{repo.full_name}/pull/1",
+                            "timestamp": NOW,
+                        },
+                    )
+                ],
             )
-            return []
 
-        self.ingest.side_effect = ingest
+        def save(activity):
+            if activity.repo == last_repo:
+                raise error
+            REAL_SAVE(activity)
+
+        self.ingest.side_effect = fetch
+        self.save.side_effect = save
 
     def test_each_failure_shows_its_own_message_and_names_the_repo(self):
         for failure in (
@@ -408,8 +425,20 @@ class IngestFailureTests(TeamGenerationFixture):
                 self.post(follow=True)
 
                 self.assertEqual(self.ingest.call_count, 2)
+                self.save.assert_not_called()
                 self.assertEqual(Artifact.objects.count(), 0)
                 self.generate.assert_not_called()
+
+    def test_a_failure_saving_a_later_repo_leaves_earlier_repos_unchanged(self):
+        self.fail_ingest_on_last_repo(RuntimeError("sample-secret-detail"), when="save")
+
+        response = self.post(follow=True)
+
+        self.assertEqual(self.save.call_count, 2)
+        self.assertEqual(Artifact.objects.count(), 0)
+        self.assertIn("Couldn't save the team's GitHub activity", page_messages(response))
+        self.assertNotContains(response, "sample-secret-detail")
+        self.generate.assert_not_called()
 
     def test_an_ingest_failure_offers_no_retry_of_failed_summaries(self):
         self.ingest.side_effect = RuntimeError("Oops.")
@@ -871,7 +900,8 @@ class OneClickEndToEndTests(TestCase):
     def setUp(self):
         for patcher in (
             mock.patch("django.utils.timezone.now", return_value=NOW),
-            mock.patch("ingest.services.ingest", return_value=[]),
+            mock.patch("ingest.services.fetch"),
+            mock.patch("ingest.services.save"),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
