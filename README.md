@@ -339,6 +339,33 @@ coverage json -q -o coverage.json
 
 Read `totals` in `coverage.json`. [`.coveragerc`](.coveragerc) sets what's measured, so don't override it.
 
+To print the `## Test Metrics` section for a PR description, save the test output, then run `test_metrics` (with `DJANGO_DEBUG=1` if your settings need it). It leaves the new-test count as `<new>` for you to fill in:
+
+```bash
+coverage run manage.py test 2>&1 | tee test-output.txt
+coverage json -q -o coverage.json
+python manage.py test_metrics --log test-output.txt
+```
+
+Skipped tests, such as the smoke test below, count toward neither the total nor the passing tests.
+
+### CI
+
+[`.github/workflows/tests.yml`](.github/workflows/tests.yml) runs the whole suite with `--parallel` on Python 3.12 for every PR to `main` and every push to `main`. It needs no secrets. Its job summary ends with the PR's `## Test Metrics` section, including the new-test count, ready to copy into the PR description.
+
+### Smoke test
+
+Every other test fakes GitHub and the LLM. The smoke test calls the real services. It ingests two fixed weeks in 2016 from the small public repo `octocat/test-repo1`, which has no student data, then makes one real LLM call through `summaries.llm` and checks that the reply fits the claim schema. It never prints or logs the prompt or the reply.
+
+It's skipped unless `STRIVE_SMOKE=1` is set, and CI never runs it. It needs `GITHUB_TOKEN` and `LLM_API_KEY`, and **it costs API credits**, so only run it when you need to:
+
+```bash
+set -a; source .env; set +a
+STRIVE_SMOKE=1 python manage.py test summaries.tests.test_smoke
+```
+
+Whoever is running the demo runs it **before each milestone demo**, and anyone can run it after upgrading `anthropic` or `PyGithub` or changing `LLM_MODEL`. If it fails, check the real services before the demo rather than during it.
+
 `ingest/fixtures/sample_artifacts.json` holds invented data for working in parallel, including a course, teams, students and artifacts. Load it with `python manage.py loaddata sample_artifacts`, into an empty database: it has fixed primary keys, so it can overwrite existing rows.
 
 ## Contributing
