@@ -357,6 +357,150 @@ def remove_student(membership: TeamMembership) -> None:
         membership.delete()
 
 
+STAFF_ROLES = (Enrollment.Role.INSTRUCTOR, Enrollment.Role.TA)
+
+
+@dataclass
+class AddedStaff:
+    enrollment: Enrollment
+    # True when the username already had an account, which was enrolled unchanged.
+    existing_account: bool
+
+
+def add_course_staff(course: Course, username: str, full_name: str, email: str, role: str) -> AddedStaff:
+    """Enroll an instructor or TA in the course, or raise ProjectSetupError saying why not.
+
+    An existing account with this username is enrolled as it is: its name, email and password
+    stay. A new account gets no usable password, since a site admin sets staff passwords.
+    Someone already in the course, including as a student, is refused."""
+    role = _clean_staff_role(role)
+    username = _clean_staff_username(username)
+    with transaction.atomic():
+        user = User.objects.filter(username__iexact=username).first()
+        existing_account = user is not None
+        if user is None:
+            user = _create_staff(username, full_name, email)
+        else:
+            _refuse_if_in_course(user, course)
+        enrollment = Enrollment.objects.create(user=user, course=course, role=role)
+    return AddedStaff(enrollment=enrollment, existing_account=existing_account)
+
+
+def change_staff_role(enrollment: Enrollment, role: str) -> Enrollment:
+    """Switch an instructor or TA to the other staff role. The course's only instructor
+    can't be made a TA, since then nobody could set the course up."""
+    role = _clean_staff_role(role)
+    with transaction.atomic():
+        enrollment = _locked_staff_enrollment(enrollment)
+        if enrollment.role == Enrollment.Role.INSTRUCTOR and role != Enrollment.Role.INSTRUCTOR:
+            _refuse_only_instructor(enrollment, "made a TA")
+        enrollment.role = role
+        enrollment.save(update_fields=["role"])
+    return enrollment
+
+
+def remove_staff(enrollment: Enrollment) -> None:
+    """Take an instructor or TA out of the course. Their account and other courses stay.
+    Students leave through their team instead, which takes their summaries with them."""
+    with transaction.atomic():
+        enrollment = _locked_staff_enrollment(enrollment)
+        if enrollment.role == Enrollment.Role.INSTRUCTOR:
+            _refuse_only_instructor(enrollment, "removed")
+        enrollment.delete()
+
+
+def students_on_teams_count(course: Course) -> int:
+    """How many people are on a team in any of the course's projects, each counted once."""
+    return (
+        TeamMembership.objects.filter(team__project__course=course)
+        .values("user")
+        .distinct()
+        .count()
+    )
+
+
+def _locked_staff_enrollment(enrollment: Enrollment) -> Enrollment:
+    """The enrollment, re-read under a lock on its course so two instructors can't each
+    demote or remove the other at once. Student enrollments are refused."""
+    Course.objects.select_for_update().get(pk=enrollment.course_id)
+    enrollment = Enrollment.objects.select_related("user").get(pk=enrollment.pk)
+    if enrollment.role not in STAFF_ROLES:
+        raise ProjectSetupError(
+            f"{enrollment.user.username} is a student in this course. Students are changed "
+            "through their team."
+        )
+    return enrollment
+
+
+def _refuse_only_instructor(enrollment: Enrollment, change: str) -> None:
+    others = Enrollment.objects.filter(
+        course_id=enrollment.course_id, role=Enrollment.Role.INSTRUCTOR
+    ).exclude(pk=enrollment.pk)
+    if not others.exists():
+        raise ProjectSetupError(
+            f"{enrollment.user.display_name} is the course's only instructor, so they can't be "
+            f"{change}. Add another instructor first."
+        )
+
+
+def _clean_staff_role(role: str) -> str:
+    if role not in STAFF_ROLES:
+        raise ProjectSetupError("Choose instructor or TA.")
+    return role
+
+
+def _clean_staff_username(username: str) -> str:
+    username = username.strip()
+    # The username is also the new account's GitHub login, which is at most 39 characters.
+    limit = User._meta.get_field("github_login").max_length
+    if not username:
+        raise ProjectSetupError("Enter a username.")
+    try:
+        User.username_validator(username)
+    except ValidationError:
+        raise ProjectSetupError(
+            "Enter a valid username: letters, digits and @ . + - _ only."
+        ) from None
+    if len(username) > limit:
+        raise ProjectSetupError(f"Enter a username of {limit} characters or fewer.")
+    return username
+
+
+def _create_staff(username: str, full_name: str, email: str) -> User:
+    if not full_name.strip():
+        raise ProjectSetupError("Enter their full name, since this username has no account yet.")
+    first_name, last_name = _split_full_name(full_name)
+    email = _clean_email(email)
+    if User.objects.filter(github_login__iexact=username).exists():
+        raise ProjectSetupError(
+            f"Another account already has the GitHub username {username}, so this person "
+            "wasn't added. Use that account's username, or change it in the admin."
+        )
+    # With no password, create_user leaves the account unable to log in.
+    return User.objects.create_user(
+        username=username,
+        email=email,
+        github_login=username,
+        first_name=first_name,
+        last_name=last_name,
+    )
+
+
+def _refuse_if_in_course(user: User, course: Course) -> None:
+    enrollment = Enrollment.objects.filter(user=user, course=course).first()
+    if enrollment is None:
+        return
+    if enrollment.role == Enrollment.Role.STUDENT:
+        raise ProjectSetupError(
+            f"{user.username} is a student in this course, so they can't also be staff. "
+            "Remove them from their team first, then remove their student enrollment in the admin."
+        )
+    role = "an instructor" if enrollment.role == Enrollment.Role.INSTRUCTOR else "a TA"
+    raise ProjectSetupError(
+        f"{user.username} is already {role} in this course. Change their role below instead."
+    )
+
+
 def add_repo(team: Team, url: str) -> Repo:
     """Add a repo STRIVE can read on GitHub, or raise ProjectSetupError saying why it can't be."""
     if team.repos.exists():

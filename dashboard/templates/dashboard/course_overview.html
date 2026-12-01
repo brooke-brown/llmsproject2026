@@ -7,7 +7,7 @@
 
 {% block content %}
 {% if can_set_up %}
-<p class="page-actions"><a role="button" class="primary" href="{% url 'dashboard:project_create' course.id %}">New project</a></p>
+<p class="page-actions"><a role="button" class="secondary" href="{% url 'dashboard:course_people' course.id %}">People</a> <a role="button" class="primary" href="{% url 'dashboard:project_create' course.id %}">New project</a></p>
 {% endif %}
 {% for project in projects %}
 <section class="project" id="project-{{ project.id }}">

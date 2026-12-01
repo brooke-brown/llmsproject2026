@@ -13,7 +13,7 @@ from contributions import services as contributions
 from contributions.models import Contribution
 from core import services as setup
 from core.forms import ChangePasswordForm, RequirementImportForm, SprintForm
-from core.models import Sprint
+from core.models import Enrollment, Sprint
 from peereval import services as peereval_services
 from peereval.models import PeerRating
 from peereval.questions import QUESTIONS
@@ -283,6 +283,93 @@ def summary(request, summary_id):
             ),
         },
     )
+
+
+@login_required
+def course_people(request, course_id):
+    course = services.get_course_for_instructor(request.user, course_id)
+    return render(
+        request,
+        "dashboard/course_people.html",
+        {
+            "course": course,
+            "staff": services.course_staff(course),
+            "student_count": setup.students_on_teams_count(course),
+            "projects": course.projects.order_by("name"),
+            "roles": Enrollment.Role,
+        },
+    )
+
+
+@login_required
+@require_POST
+def course_people_add(request, course_id):
+    course = services.get_course_for_instructor(request.user, course_id)
+    try:
+        added = setup.add_course_staff(
+            course,
+            request.POST.get("username", ""),
+            request.POST.get("full_name", ""),
+            request.POST.get("email", ""),
+            request.POST.get("role", ""),
+        )
+    except setup.ProjectSetupError as error:
+        messages.error(request, str(error))
+    else:
+        enrollment = added.enrollment
+        name = enrollment.user.display_name
+        role = enrollment.get_role_display()
+        if added.existing_account:
+            messages.success(
+                request,
+                f"Added {name} as {role}, using the existing account {enrollment.user.username}. "
+                "Its name, email and password weren't changed.",
+            )
+        else:
+            messages.success(
+                request,
+                f"Added {name} as {role}. They can't log in until a site admin sets their "
+                "password, since temporary passwords are for students only.",
+            )
+    return redirect("dashboard:course_people", course_id=course.id)
+
+
+@login_required
+@require_POST
+def enrollment_role(request, enrollment_id):
+    enrollment = services.get_enrollment_for_instructor(request.user, enrollment_id)
+    try:
+        enrollment = setup.change_staff_role(enrollment, request.POST.get("role", ""))
+    except setup.ProjectSetupError as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(
+            request,
+            f"{enrollment.user.display_name} is now {enrollment.get_role_display()}.",
+        )
+        if not services.is_course_instructor(request.user, enrollment.course):
+            # They demoted themselves, so the People page is no longer theirs.
+            return redirect("dashboard:course_overview", course_id=enrollment.course_id)
+    return redirect("dashboard:course_people", course_id=enrollment.course_id)
+
+
+@login_required
+@require_POST
+def enrollment_remove(request, enrollment_id):
+    enrollment = services.get_enrollment_for_instructor(request.user, enrollment_id)
+    try:
+        setup.remove_staff(enrollment)
+    except setup.ProjectSetupError as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(
+            request,
+            f"Removed {enrollment.user.display_name} from {enrollment.course.name}. "
+            "Their account and other courses stay.",
+        )
+        if enrollment.user_id == request.user.id:
+            return redirect("dashboard:home")
+    return redirect("dashboard:course_people", course_id=enrollment.course_id)
 
 
 @login_required
