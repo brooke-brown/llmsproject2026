@@ -457,6 +457,10 @@
         if (event.key === " ") { event.preventDefault(); button.click(); }
       });
       panel.querySelector(".menu-close").addEventListener("click", function () { close(true); });
+      // Following a link closes it: one to a project on the page you're on doesn't reload it.
+      panel.addEventListener("click", function (event) {
+        if (event.target.closest("a")) close(false);
+      });
       document.addEventListener("click", function (event) {
         if (!isOpen() || panel.contains(event.target) || button.contains(event.target)) return;
         // Send focus back to the button only if the click didn't put it somewhere else.

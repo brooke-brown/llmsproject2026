@@ -132,6 +132,13 @@ class OpenAndCloseTests(SideMenuFixture):
         self.assertIn('document.addEventListener("click"', script)
         self.assertIn(".contains(", script)
 
+    def test_following_a_link_in_the_panel_closes_it(self):
+        # A project's Overview link on its own course page only changes the #fragment, so the
+        # page doesn't reload; without this the panel would stay open over the project.
+        script = self.script()
+        self.assertIn('panel.addEventListener("click"', script)
+        self.assertIn('closest("a")', script)
+
     def test_opening_moves_focus_into_the_panel_and_closing_returns_it_to_the_button(self):
         script = self.script()
         self.assertIn("panel.querySelector", script)
