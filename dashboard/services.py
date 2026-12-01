@@ -35,7 +35,7 @@ from summaries.llm import LLMError
 from summaries.models import Claim, Summary
 
 from . import flags
-from .models import Flag, FlagDispute, GenerationRun
+from .models import FailedSummaries, Flag, FlagDispute, GenerationRun
 
 STAFF_ROLES = [Enrollment.Role.INSTRUCTOR, Enrollment.Role.TA]
 # How long a run may hold its team: the GitHub pull, plus up to 3 LLM calls of 2 minutes each
@@ -43,7 +43,6 @@ STAFF_ROLES = [Enrollment.Role.INSTRUCTOR, Enrollment.Role.TA]
 RUN_MINUTES_FOR_PULL = 10
 RUN_MINUTES_PER_STUDENT = 6
 RESULTS_SESSION_KEY = "run_results"
-RETRY_SESSION_KEY = "failed_summaries"  # {team ID: {"sprint_id": ..., "student_ids": [...]}}
 
 
 def _withdrawn():
@@ -1251,7 +1250,9 @@ def _write_sprint_summaries(team, students, sprint):
     if not failures:
         flags.compute_flags(team)
     covered = sprint.covered_through(reporting_today())
-    return TeamGeneration(team, sprint, len(students), failures, covered)
+    generation = TeamGeneration(team, sprint, len(students), failures, covered)
+    remember_retry(generation)
+    return generation
 
 
 def generating_team_ids(course):
@@ -1316,15 +1317,15 @@ def _finish_run(run):
 
 
 def save_run_result(session, generation):
-    """Keep what the overview needs to report on a finished run: its message and who to retry.
+    """Keep the message the overview shows for a finished run.
 
     It's in the session, not a message on the response, because the browser may have left by
-    now. A run outlasts other requests, so its copy of the session is out of date. Holding the
-    database's lock while rereading and saving means nothing saved meanwhile is overwritten.
+    now. Who to retry is saved in the database instead (remember_retry), so it outlives the
+    session. A run outlasts other requests, so its copy of the session is out of date. Holding
+    the database's lock while rereading and saving means nothing saved meanwhile is overwritten.
     """
     with transaction.atomic():
         _reread(session)
-        remember_retry(session, generation)
         results = session.setdefault(RESULTS_SESSION_KEY, [])
         results.append({"succeeded": generation.succeeded, "message": generation.message})
         session.save()
@@ -1365,48 +1366,38 @@ def generate_team_sprint_summaries(team, sprint):
         return _write_sprint_summaries(team, students, sprint)
 
 
-def retry_failed_summaries(team, session):
-    """Write summaries again for only the students whose summaries failed, or return None
-    if the session has nothing to retry for this team.
+def retry_failed_summaries(team):
+    """Write summaries again for only the students whose summaries failed, or return None if
+    nothing is saved to retry for this team.
 
     Ingest doesn't run again, so every student's summary for the sprint uses the same GitHub
-    data. Anyone who has left the team since is skipped. A retry remembered by the weekly
-    flow, with no sprint, has nothing to retry, so it's cleared.
+    data. Anyone who has left the team since is skipped. Which students failed is read from
+    the database (see FailedSummaries), so any instructor or TA of the course can retry it.
     """
-    retries = session.get(RETRY_SESSION_KEY, {})
-    retry = retries.get(str(team.id))
-    if retry is None:
+    saved = FailedSummaries.objects.filter(team=team).select_related("sprint").first()
+    if saved is None:
         return None
-    if "sprint_id" not in retry:
-        retries.pop(str(team.id))
-        session[RETRY_SESSION_KEY] = retries
-        return None
-    students = _team_students(team, only_ids=retry["student_ids"])
-    sprint = Sprint.objects.filter(pk=retry["sprint_id"], project_id=team.project_id).first()
-    if sprint is None:
-        raise GenerationError("That sprint no longer exists, so nothing was retried.")
+    students = _team_students(team, only_ids=saved.student_ids)
     with _team_run(team, len(students)):
-        return _write_sprint_summaries(team, students, sprint)
+        return _write_sprint_summaries(team, students, saved.sprint)
 
 
-def remember_retry(session, generation):
-    """Keep this team's failed students in the session, replacing any it had, or clear them
-    if none failed."""
-    retries = session.get(RETRY_SESSION_KEY, {})
-    key = str(generation.team.id)
+def remember_retry(generation):
+    """Save this team's failed students, replacing any saved before, or clear them if none failed."""
     if generation.failures:
-        # Retried for the same sprint.
-        retries[key] = {
-            "sprint_id": generation.sprint.id,
-            "student_ids": [failure.student.id for failure in generation.failures],
-        }
+        FailedSummaries.objects.update_or_create(
+            team=generation.team,
+            defaults={
+                "sprint": generation.sprint,
+                "student_ids": [failure.student.id for failure in generation.failures],
+            },
+        )
     else:
-        retries.pop(key, None)
-    session[RETRY_SESSION_KEY] = retries
+        FailedSummaries.objects.filter(team=generation.team).delete()
 
 
-def team_ids_to_retry(session):
-    """The IDs of the teams with failed summaries to retry in this session. A retry remembered
-    by the weekly flow can't run, so it doesn't count."""
-    retries = session.get(RETRY_SESSION_KEY, {})
-    return {int(team_id) for team_id, retry in retries.items() if "sprint_id" in retry}
+def team_ids_to_retry(course):
+    """The IDs of the course's teams with failed summaries to retry."""
+    return set(
+        FailedSummaries.objects.filter(team__project__course=course).values_list("team_id", flat=True)
+    )
