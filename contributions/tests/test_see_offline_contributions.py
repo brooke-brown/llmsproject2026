@@ -20,7 +20,6 @@ The issue leaves some names and wording open. These tests expect:
 """
 
 from datetime import date, datetime
-from decimal import Decimal
 from html.parser import HTMLParser
 from zoneinfo import ZoneInfo
 
@@ -216,14 +215,14 @@ class TeamPageTests(SeeContributionsTestCase):
     def test_each_row_shows_date_sprint_category_description_hours_and_confirmers(self):
         contribution = self.make_contribution(
             category="user research", description="Interviewed two users.",
-            hours=Decimal("1.50"),
+            hours=2,
         )
         self.confirm(contribution, self.student_b)
 
         row = self.team_row(contribution).text
 
         for expected in ("Aug 12, 2026", "Sprint 1", "User research", "Interviewed two users.",
-                         "1.50 hours", "student-b"):
+                         "2 hours", "student-b"):
             with self.subTest(expected=expected):
                 self.assertIn(expected, row)
 
@@ -338,7 +337,7 @@ class SummaryPageTests(SeeContributionsTestCase):
 
         row = self.element(response, f"contribution-{contribution.pk}").text
         for expected in ("Aug 12, 2026", "Meeting", "Sketched the onboarding flow.",
-                         "1.50 hours", SELF_REPORTED, "Confirmed by 1 teammate", "student-f"):
+                         "2 hours", SELF_REPORTED, "Confirmed by 1 teammate", "student-f"):
             with self.subTest(expected=expected):
                 self.assertIn(expected, row)
         self.assertIn(NOT_CONFIRMED, self.element(response, f"contribution-{unconfirmed.pk}").text)
@@ -385,7 +384,7 @@ class NeverCountedTests(SeeContributionsTestCase):
     def pile_of_confirmed_work(self, student):
         for day in range(10, 18):
             contribution = self.make_contribution(
-                student=student, date=date(2026, 8, day), hours=Decimal("8")
+                student=student, date=date(2026, 8, day), hours=8
             )
             for teammate in (self.student_a, self.student_b, self.student_f):
                 if teammate != student:
