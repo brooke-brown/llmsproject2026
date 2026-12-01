@@ -5,6 +5,7 @@ or fails on its own instead of the whole module failing on a single
 NoReverseMatch.
 """
 
+import re
 from datetime import date, datetime, timezone
 
 from django.test import TestCase
@@ -198,7 +199,9 @@ class SummaryPageClaimTests(SummaryPageFixture):
         response = self.get_summary_page()
 
         self.assertContains(response, "sample-org/app:pr:12")
-        self.assertNotContains(response, "()")
+        # Only the page's text: every page now carries a small inline script (US-54).
+        text = re.sub(r"<script\b.*?</script>", "", response.content.decode(), flags=re.S)
+        self.assertNotIn("()", text)
 
     def test_links_come_from_the_artifacts_not_the_cited_id_strings(self):
         # A cited ID with no matching artifact can't be linked, so it isn't shown.

@@ -170,6 +170,7 @@ An instructor gives each student a temporary password, and shares it with them d
 
 Good to know:
 
+- **Every password field has an eye button** that shows or hides what you've typed, on the login page, the password change page and the temporary password fields on the team page. Each field toggles on its own, the button is reachable by keyboard and labelled "Show password" or "Hide password", and it never submits the form. Without JavaScript the fields are plain password fields and no button appears.
 - **A password that breaks a password rule is refused,** with a message naming the rule, and nothing else on the form is saved. There are three rules, the same everywhere a password is set (the password change page, temporary passwords on the team page, and generated ones): at least 8 characters, not only numbers, and not a common password. A password like the username is allowed. The password change page lists the rules and ticks them off as you type, with "Passwords match" under the confirm field. The common-password rule is marked "Checked when you save", because the list of common passwords stays on the server. These checks are hints, and the server checks every rule again on save. Without JavaScript the list is plain text.
 - **Spaces and line breaks around a password are dropped,** so a pasted one still works. A password of only spaces is refused.
 - **The password is never shown again.** The edit form says only whether the student has logged in and set their own password.
