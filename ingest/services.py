@@ -58,10 +58,11 @@ def ingest(repo: Repo, week_start: date, week_end: date) -> list[Artifact]:
     not if it's pending or by the PR's author. Activity from a deleted GitHub account is
     stored with no author login.
 
-    Running again is how a range is refreshed. PRs updated on GitHub since the range began,
-    and issues and reviews stored for any date, pick up changes from GitHub, and each stays
-    one row, so claims citing it keep their links. For the same reason, an artifact that's
-    gone from GitHub stays stored.
+    Running again is how a range is refreshed. Issues stored for any date, and PRs updated on
+    GitHub since the range began along with their reviews, pick up changes from GitHub, and
+    each stays one row, so claims citing it keep their links. GitHub may not update a PR when
+    one of its reviews is dismissed or edited, so that change is only certain to be picked up
+    by running the review's own range again. An artifact that's gone from GitHub stays stored.
 
     This is fetch, then save: every GitHub request is made before the one short transaction
     that saves, so the database's write lock isn't held while GitHub answers. A failure
@@ -259,8 +260,9 @@ def _review_artifacts(
 ) -> list[tuple[str, dict]]:
     """A PR's reviews submitted in [start, end), plus updates to any already stored.
 
-    Updating those picks up a review dismissed or edited after its own range. Reviews by
-    the PR's author are left out.
+    Updating those picks up a review dismissed or edited after its own range, but only when
+    its PR is listed, which a later range's run may not do. Reviews by the PR's author are
+    left out.
     """
     # Deleted accounts all share one login, so two of them aren't known to be one person.
     pull_author = _credited_login(pull.user).lower()
