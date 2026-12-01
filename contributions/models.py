@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 from django.conf import settings
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.core.validators import MaxLengthValidator, MaxValueValidator, MinValueValidator
@@ -12,8 +10,8 @@ from core.models import Sprint, Team, TeamMembership
 from ingest.services import REPORTING_TIME_ZONE
 
 MAX_DESCRIPTION_LENGTH = 1000
-MIN_HOURS = Decimal("0.25")
-MAX_HOURS = Decimal("24")
+MIN_HOURS = 1
+MAX_HOURS = 24
 
 
 class Contribution(models.Model):
@@ -39,9 +37,8 @@ class Contribution(models.Model):
     date = models.DateField()
     category = models.CharField(max_length=20, choices=Category.choices)
     description = models.TextField(validators=[MaxLengthValidator(MAX_DESCRIPTION_LENGTH)])
-    hours = models.DecimalField(
-        max_digits=4,
-        decimal_places=2,
+    # Whole hours only, so nobody has to work out fractions of an hour. Optional.
+    hours = models.PositiveSmallIntegerField(
         null=True,
         blank=True,
         validators=[MinValueValidator(MIN_HOURS), MaxValueValidator(MAX_HOURS)],
