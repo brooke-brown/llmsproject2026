@@ -6,7 +6,24 @@
 
 {% block content %}
 <article class="form-card login">
-  <span class="brand"><i></i>STRIVE</span>
+  <div class="brand">
+    <span class="wordmark">STRIVE</span>
+    {# STRIVE's logo: three slate bars and a short orange one, each over a dot. #}
+    <svg class="logo" viewBox="65 47 655 639" aria-hidden="true" focusable="false">
+      <g fill="#3e4757">
+        <rect x="75" y="57" width="128" height="503" rx="14"/>
+        <rect x="244" y="133" width="128" height="427" rx="14"/>
+        <rect x="413" y="92" width="128" height="468" rx="14"/>
+        <circle cx="139" cy="631" r="45"/>
+        <circle cx="308" cy="631" r="45"/>
+        <circle cx="477" cy="631" r="45"/>
+      </g>
+      <g fill="var(--accent)">
+        <rect x="581" y="516" width="129" height="44" rx="12"/>
+        <circle cx="645" cy="631" r="45"/>
+      </g>
+    </svg>
+  </div>
   <h1>Log in</h1>
   <form method="post" action="{% url 'login' %}">
     {% csrf_token %}
