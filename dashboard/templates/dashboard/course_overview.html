@@ -91,7 +91,10 @@
     <p>No teams in this project yet. {% if can_set_up %}Add one below.{% else %}An instructor needs to add teams.{% endif %}</p>
     {% endif %}
     {% if can_set_up %}
-    {% include "dashboard/_add_team.html" %}
+    <div class="team-actions">
+      {% include "dashboard/_add_team.html" %}
+      <a role="button"{% if not project.ranked_teams %} class="primary"{% endif %} href="{% url 'dashboard:team_import' project.id %}">Import teams and students</a>
+    </div>
     {% endif %}
   </div>
 </section>

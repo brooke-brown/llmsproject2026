@@ -203,6 +203,10 @@
     /* Pico makes inputs tall and submit buttons full width, which is too much for one short field. */
     .compact { display: flex; gap: 8px; align-items: center; max-width: 340px; margin: 14px 0 0; }
     .compact.wide { max-width: 560px; }
+    /* US-60: Add team and the CSV import sit side by side under a project's teams. */
+    .team-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 14px 0 0; }
+    .team-actions .compact { flex: 1 1 260px; margin: 0; }
+    .team-actions a[role="button"] { flex: none; width: auto; margin: 0; padding: 5px 12px; font-size: 13.5px; white-space: nowrap; }
     .compact :is(input[type="text"], input[type="datetime-local"]) { flex: 1 1 auto; min-width: 0; height: auto; margin: 0; padding: 5px 10px; font-size: 13.5px; }
     .compact button[type="submit"] { flex: none; width: auto; padding: 5px 12px; white-space: nowrap; }
     .setup-panel button[type="submit"], .requirement button[type="submit"] { width: auto; }
