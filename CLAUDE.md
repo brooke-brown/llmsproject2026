@@ -25,7 +25,7 @@ Reading `directions/` is blocked in `.claude/settings.json`; leave it that way. 
 
 | App | Contents |
 |---|---|
-| `core/` | `User` (custom, has `github_login`), `Course`, `Enrollment`, `Project`, `Sprint`, `Team`, `TeamMembership`, `Repo`, `Requirement`, requirements PDF upload + extraction (pypdf) + LLM split, admin, seed command |
+| `core/` | `User` (custom, has `github_login`), `FailedLogin` (the login limit: failed attempts per username and IP address), `Course`, `CourseSettings` (the course's encrypted GitHub token, `core/tokens.py`), `Enrollment`, `Project`, `Sprint`, `Team`, `TeamMembership`, `Repo`, `Requirement`, requirements PDF upload + extraction (pypdf) + LLM split, admin, seed command |
 | `ingest/` | `Artifact` model, `ingest(repo, week_start, week_end)` (any range of days, despite the names), co-author parsing, unattributed commits |
 | `summaries/` | `Summary`, `Claim`, `ValidationRun`, LLM prompt, Pydantic claim schema, validator + retry |
 | `dashboard/` | Views, templates, `Flag` and `FlagDispute` models + flag rules, "Generate summaries" button |
@@ -57,6 +57,7 @@ Reports are per sprint only: T-21 (#125) removed the alpha's weekly reports, the
   - Issue: created date
 - **`Requirement` model** in `core/`: `sprint` (required), `number`, `text`, with numbers unique per sprint. A requirement reaches its project through `sprint.project`; there is no project-wide requirement.
 - **`Sprint` model** in `core/`: `project` (`related_name="sprints"`), `name`, `start_date`, `end_date`, both dates inclusive. `Sprint.covered_through(today)` returns the earlier of `today` and `end_date`.
+- **`CourseSettings`** in `core/` (US-59, #177): one per course (`related_name="settings"`), holding its GitHub token encrypted with Fernet (`STRIVE_ENCRYPTION_KEY`), `github_token_last4`, `github_token_login`, `github_token_set_by` and `github_token_set_at`. Read a course's token only through `core.tokens.course_token(course)` or `github_token_for(course)`; ingest finds it from `repo.team.project.course`. A course's repos are read with its own token only. `GITHUB_TOKEN` is a development fallback, used only when `STRIVE_ALLOW_SERVER_GITHUB_TOKEN` is on and the course has no token. Never log a token, show it after saving, or let a GitHub error reach a traceback (`from None`).
 - **`Repo.full_name`** in `core/` is `owner/repo`, required and unique per team. An artifact's ID must start with its repo's `full_name`. Only repo setup (US-1) reads `Repo.url` to fill this in; everything else uses `full_name`.
 - **Reviewers:** a review artifact's `author_login` is the reviewer. There is no separate reviewer field. `Artifact.review_state` holds GitHub's state for a review, such as `APPROVED`, and is empty for other types.
 - **Function signatures:**
@@ -70,6 +71,7 @@ What's on `main` today.
 
 ```
 Course                     e.g. "CS 3240, Fall 2026"
+ ├── CourseSettings      the course's GitHub token, encrypted; one per course
  ├── Enrollment            User ↔ Course, with role: instructor | ta | student
  └── Project
       ├── Sprint           name, start and end date; a project has zero or more
@@ -89,13 +91,14 @@ ValidationRun    → per-run log: first-pass rate, retries, drop rate
 Flag             → Team + Sprint: each finished sprint keeps its own flags
 FlagDispute      → Team + student + rule + Sprint: finds its flag by these, so it survives flags being recomputed
 GenerationRun    → Team: exists only while its summaries are generating; holds progress (students, done, failures)
+FailedSummaries  → Team + Sprint: the students whose summaries failed in the team's latest run, saved so any instructor or TA can retry; cleared once every student succeeds
 ```
 
 - **Teams belong to a project, not the course.** Classes that reshuffle teams per project get new teams per project; a semester-long class has one project with one set of teams. Past projects' teams and reports are never edited.
 - Reusing teams in a later project is a UI feature ("Copy teams from a previous project"), not a schema change.
 - **Roles live on `Enrollment`, never on `User`.** One person can be a TA in one course and a student in another.
 - **Every user has `User.github_login`.** It's how commits, PRs and reviews are matched to students.
-- **`User.must_change_password`** is set by a temporary password or a password set in the admin, and cleared when the user changes it. Until then, middleware keeps them on the password change page.
+- **`User.must_change_password`** is set by a temporary password or a password set in the admin, and cleared when the user changes it. Until then, middleware keeps them on the password change page. A student who has logged in with no change pending has chosen their own password (`User.has_set_own_password`), and no dashboard page or service replaces it: `set_temporary_password` refuses, and only a site admin can reset it in the Django admin.
 - **A team has one repo**, enforced on the dashboard. `Repo` stays its own table and the admin isn't restricted, so code that reads a team's repos must still handle several.
 - Use the word **"Team"** everywhere (code, UI, issues), never "group."
 - Later, optional: `joined_at`/`left_at` on `TeamMembership` for students who switch or drop mid-project.
@@ -104,11 +107,11 @@ GenerationRun    → Team: exists only while its summaries are generating; holds
 
 Built, and what `main` does today:
 
-- Setup: instructors create, rename and delete projects, manage requirements, and manage teams, students and each team's repo from the dashboard; deleting warns what goes with it in its confirmation, including summaries, and is only refused where a claim would lose its evidence or requirement (a repo or requirement that claims cite). Courses and instructor and TA enrollments stay in admin. Repo ingest by URL + token, including co-author trailers and PR review credit
-- Requirements PDF (or pasted text) → `Requirement` rows an instructor can edit on the sprint's page or in admin; requirement tags + significance on claims; the course overview's Requirements panel shows the requirements of the sprint it's on
+- Setup: instructors create, rename and delete projects, manage requirements, and manage teams, students and each team's repo from the dashboard; deleting warns what goes with it in its confirmation, including summaries, and is only refused where a claim would lose its evidence or requirement (a repo or requirement that claims cite). Courses stay in admin; instructors add, re-role and remove a course's instructors and TAs on its People page (US-58, #176), where new accounts get no usable password. Repo ingest by URL + token, including co-author trailers and PR review credit
+- Requirements PDF (or pasted text) → `Requirement` rows an instructor can edit on the sprint's page or in admin; requirement tags + significance on claims. Requirements appear only on the sprint's page, behind a "See requirements (N)" button (`<details>`, open while one is being edited or after a change to one); instructors and TAs can open it, but only instructors can change requirements. The course overview has no Requirements panel and links to each project's sprint pages (US-50, #168)
 - "Generate summaries" button, one per team on the course overview, which calls `ingest` once per repo for the chosen sprint, then `generate_sprint_summary` once per student; flags are recomputed once every student has succeeded. A team can only have one run at a time (`GenerationRun`). A summary written before its sprint ended (`Summary.is_partial`) is labelled in progress, counts toward the team page's shares, and never counts toward flags until the sprint is generated again
 - Validator, retry, drop + "N couldn't be verified" note, `ValidationRun` logging
-- 1–2 flag rules, based on share of requirement-tied claims weighted by significance
+- 1–2 flag rules, based on share of requirement-tied work: each artifact a student cites in verified, requirement-tied claims counts once, at the highest significance they give it (T-24, #163)
 - Pages: course overview (teams, flagged ones first, labels only) → team (flag reasons, students and their summaries, and each student's offline contributions) → summary (claims with GitHub links and the unverified note, then the student's offline contributions in that sprint, labelled self-reported). Offline contributions come from `contributions.services.contributions_for` and are styled apart from claims (US-35, #112)
 
 ## Beta scope
@@ -125,7 +128,9 @@ Each item is a GitHub issue. Read the issue before starting; it has the acceptan
 - Built (US-46, #136): each project on the course overview has a sprint menu (`?sprint=<id>`, repeated once per project), defaulting to the latest sprint that has ended. Teams are labelled and ordered by that sprint's flags, then open disputes from any sprint (the tag names an earlier one), and each team link carries the sprint to the team page. The overview and team page share one sprint tag (`team_sprint_status`), and the course picker counts flags in the sprint the overview opens on.
 - Built (US-42, #124): the team page has a sprint menu (`?sprint=<id>`), defaulting to the latest sprint the team has a summary for. Its tag, flags, disputes, shares, pie and summary links are all for that sprint. Shares appear once every student has a summary for it, partial or not; a partial one is labelled "in progress, through <date>", and a missing one "Not generated".
 
-**Setup at scale:** CSV import of teams and students (#126, built: instructors upload on the project's edit page, preview, then confirm), and generating temporary passwords in bulk (#127, built: the project's edit page downloads a CSV once, never stored).
+**Course GitHub token (US-59, #177):** built. Instructors save, replace and remove a token on the course's GitHub token page (`courses/<id>/github-token/`, linked from the course overview). Saving checks GitHub accepts it and lists the course's repos it can't read. With no token, repo setup and generation are refused, pointing instructors to the page and TAs to an instructor. The test suite's GitHub-using fixtures turn the fallback on explicitly.
+
+**Setup at scale:** CSV import of teams and students (#126, built: instructors upload on the project's edit page, preview, then confirm), and generating temporary passwords in bulk (#127, built: confirming on the project's edit page shows each password once, on a page with an Email link per student that opens the instructor's own email app, and a Download CSV link; nothing is stored or sent by STRIVE, and a one-time token stops a reload from generating new passwords).
 
 **Side menu (US-56, #174):** built. The header's ☰ Menu button opens a panel listing staff courses and their projects (Overview for all staff; Edit project and Import teams and students for instructors), My projects for students, then Change password and Log out. Its links are in `dashboard/_menu_links.html`, fed by `nav_menu_courses` from `dashboard.context.navigation` in a fixed two queries; `/menu/` shows the same links without JavaScript. US-57 to US-60 add their links there. Tests that check a whole page for a course or project name should check `main_html(response)` instead.
 

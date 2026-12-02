@@ -20,6 +20,7 @@ from django.urls import reverse
 from core.models import Course, Enrollment, Project, Repo, Team, TeamMembership
 from dashboard import models as dashboard_models
 from ingest import services as ingest_services
+from core.tests.github_token_helpers import uses_server_token
 
 from .test_course_overview import enroll, make_user, overview_url
 from .test_generate_summary import (
@@ -146,6 +147,7 @@ class OneRunAtATimeTests(GenerationRunFixture):
         self.ingest.assert_not_called()
 
 
+@uses_server_token
 class WaitingForTheDatabaseTests(TestCase):
     def test_writes_wait_for_a_runs_transaction_instead_of_failing(self):
         """Showing a message writes to the session, which a run's GitHub pull would block.

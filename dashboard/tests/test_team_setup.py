@@ -32,6 +32,7 @@ from ingest.models import Artifact
 from summaries import schemas
 from summaries.models import Claim, Summary
 from summaries.tests.week_shim import sprint_for_week
+from core.tests.github_token_helpers import uses_server_token
 
 from .sprint_helpers import sprint_for
 from .test_course_overview import enroll, make_user, overview_url, team_url
@@ -87,6 +88,7 @@ def github_error(status, message="GitHub's message"):
     return GithubException(status, {"message": message}, {})
 
 
+@uses_server_token
 class TeamSetupFixture(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -954,6 +956,20 @@ class AddRepoTests(TeamSetupFixture):
                 self.assertIn("STRIVE", messages)
                 self.assert_not_saved()
 
+    def test_missing_or_unreadable_repo_says_the_tokens_repository_access_must_include_it(self):
+        # T-26: a fine-grained token can't see a private repo outside its repository access,
+        # even when the account behind it can.
+        self.get_repo.side_effect = UnknownObjectException(404, {"message": "Not Found"}, {})
+        for login_failure in (None, github_error(500)):
+            with self.subTest(account_known=login_failure is None):
+                self.get_user.side_effect = login_failure
+
+                response = self.add()
+
+                self.assertIn("fine-grained", page_messages(response))
+                self.assertIn("repository access", page_messages(response))
+                self.assert_not_saved()
+
     def test_unknown_account_name_still_says_strives_account_needs_access(self):
         failures = [
             BadCredentialsException(401, {"message": "Bad credentials"}, {}),
@@ -1271,7 +1287,7 @@ class MissingSetupTests(TeamSetupFixture):
 
         section = response.content.decode().split(f'id="project-{project.id}"')[1]
         self.assertIn("No teams", section)
-        self.assertIn("No sprint has started yet, so there are no requirements to show.", section)
+        self.assertIn("No sprints yet.", section)
 
     def test_generating_for_a_team_with_no_repos_says_so_and_writes_nothing(self):
         """Otherwise each student would get a "No activity" summary that looks like a finding."""
@@ -1292,6 +1308,7 @@ class MissingSetupTests(TeamSetupFixture):
         self.assertFalse(Summary.objects.filter(team=self.team).exists())
 
 
+@uses_server_token
 class EndToEndTests(TestCase):
     """The real generate_sprint_summary, validator and flag rules. Only GitHub and the LLM are mocked."""
 

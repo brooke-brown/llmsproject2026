@@ -127,7 +127,9 @@ Documented in [`.env.example`](.env.example). Keep real values in `.env`, which 
 
 | Variable | Needed for | Notes |
 |---|---|---|
-| `GITHUB_TOKEN` | Generate summaries | Must be able to read the team's repos, including private ones |
+| `STRIVE_ENCRYPTION_KEY` | Saving a course's GitHub token | A Fernet key that encrypts each course's token at rest. Make one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Changing it makes saved tokens unreadable, so instructors must save them again |
+| `STRIVE_ALLOW_SERVER_GITHUB_TOKEN` | Development only | Off unless `1`, `true`, `yes` or `on`. When on, a course with no GitHub token of its own reads GitHub with `GITHUB_TOKEN`, so the seed data and our own repo work. Never turn it on in a deployment |
+| `GITHUB_TOKEN` | Development only, with `STRIVE_ALLOW_SERVER_GITHUB_TOKEN` | A fine-grained, read-only token that can read the team's repos, including private ones. See [GitHub token](#github-token). Real courses use their own token instead (see [Setting up a course](#setting-up-a-course)) |
 | `LLM_API_KEY` | Generate summaries, requirements import | Anthropic API key |
 | `LLM_MODEL` | Optional | Defaults to `claude-opus-5-5` |
 | `SEED_PASSWORD` | `manage.py seed` | The command refuses to run if it's empty or still `replace-me` |
@@ -137,18 +139,44 @@ Documented in [`.env.example`](.env.example). Keep real values in `.env`, which 
 
 If you pulled this change into an existing `.env`, add `DJANGO_DEBUG=1` to it, or `runserver` stops with a message asking for `DJANGO_SECRET_KEY`.
 
+### GitHub token
+
+STRIVE only reads GitHub, so give it a fine-grained personal access token with read-only access, not a classic token, which can write to every repo its account can.
+
+A fine-grained token only covers repos under one owner, a user or an organization. So keep every team's repo in one organization, such as the course's GitHub Classroom organization, and scope the token to it. A team repo outside that organization can't be read unless it's public.
+
+To make one, in GitHub's **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, click **Generate new token** and set:
+
+- **Resource owner:** the course's organization. An organization may need to approve the token before it works.
+- **Repository access:** **All repositories**, so repos created later are covered, or **Only select repositories**, adding each team's repo as it's created.
+- **Repository permissions,** all **Read-only**:
+
+  | Permission | What STRIVE reads |
+  |---|---|
+  | Metadata | The repo itself. GitHub always includes it |
+  | Contents | Branches, commits and their diffs |
+  | Pull requests | PRs, their diffs and reviews |
+  | Issues | Issues |
+
+  Leave every other permission at **No access**, including all account permissions.
+
+If the token is missing a permission, generating summaries says GitHub didn't accept the course's GitHub token (or `GITHUB_TOKEN`, in development) and lists these permissions. If a repo is outside its repository access, adding the repo says STRIVE can't read it. The token never appears in either message.
+
+An organization's policy usually makes a fine-grained token expire within a year (366 days by default), so note the date and replace it before then.
+
 ## Using STRIVE
 
 ### Setting up a course
 
-Do these in this order. Steps 2 to 6 are on the dashboard for any instructor enrolled in the course, with no need for `/admin/`. Step 1 happens in the admin.
+Do these in this order. Steps 2 to 7, and adding instructors and TAs in step 1, are on the dashboard for any instructor enrolled in the course, with no need for `/admin/`. The course and its first instructor are added in the admin.
 
-1. **Course, instructors and TAs (admin):** add the course, then a user with a `github_login` and an Enrollment for each instructor and TA.
-2. **Project (dashboard):** on the course overview, click **New project** and enter a name, which opens the project's edit page for its requirements and teams. Click **Edit project** on the overview to return to that page, where **edit** beside the name changes it. Names must be unique within a course, ignoring case.
-3. **Sprints and their requirements (dashboard):** on the project's edit page, click **New sprint** and enter a name, a start date and an end date. The dates default to seven days from today, or from the latest sprint's last day, and can be any range starting on any day. A sprint can start on the day the previous one ends, but two sprints can't start on the same day. Open a sprint to give it requirements: upload a PDF or paste text and the LLM splits it, or, while the sprint has none, **Copy requirements from an earlier sprint** to keep their numbers. You can then edit, add and delete requirements on the sprint's page. **edit** beside a sprint's name renames it, and changes its dates until it has summaries. Deleting a sprint deletes its requirements, summaries and flags. (The project-level requirements page stays until T-21 removes it.)
-4. **Team (dashboard):** on the project's edit page or the course overview, enter a name and click **Add team**. Open the team to rename it, with **edit** beside its name, or delete it. Names must be unique within a project, ignoring case.
-5. **Students (dashboard):** on the team page, enter each student's full name and GitHub username, plus the email they use in `Co-authored-by:` trailers if you have it (see below). This creates their account and course enrollment if they don't have them. New accounts can't log in until you give them a temporary password (see [Student logins](#student-logins)).
-6. **Repo (dashboard):** on the team page, enter the team's repo URL, such as `https://github.com/owner/repo`. A team has one repo: to use another, click **change**, which asks you to confirm. Once activity has been pulled from a repo, it can't be changed or removed. STRIVE checks that it can read the repo, using `GITHUB_TOKEN` rather than your own GitHub access, so the account behind that token needs access to private repos.
+1. **Course, instructors and TAs:** add the course and its first instructor in the admin, with a `github_login` and an Enrollment. That instructor then adds the other instructors and TAs on the course's **People** page, from the course overview: enter a username, name, email and role. A username that already has an account enrolls that account unchanged, including someone who is a student in another course. A new account can't log in until a site admin sets its password in the admin, since temporary passwords are for students only. On the same page, change a person's role between instructor and TA, or remove them from the course, which keeps their account and other courses. The course's only instructor can't be demoted or removed, and a student in the course can't also be made staff in it.
+2. **GitHub token (dashboard):** STRIVE reads a course's repos with that course's own token, never your personal access or another course's token. On the course overview, click **GitHub token** and paste a token from a GitHub account that can read the students' repos, usually yours as the owner of the class's GitHub organization. Use a fine-grained, read-only token with Metadata, Contents, Pull requests and Issues (all read-only), with the organization as its resource owner; the organization may need to approve it (see [GitHub token](#github-token)). Saving checks that GitHub accepts the token and lists which of the course's repos it can't read. The token is then never shown again: the GitHub token page shows only its last 4 characters, who set it and when. Any instructor can replace or remove it, and it stays if the instructor who saved it leaves the course. Without a token, the course can't add repos or generate summaries.
+3. **Project (dashboard):** on the course overview, click **New project** and enter a name, which opens the project's edit page for its requirements and teams. Click **Edit project** on the overview to return to that page, where **edit** beside the name changes it. Names must be unique within a course, ignoring case.
+4. **Sprints and their requirements (dashboard):** on the project's edit page, click **New sprint** and enter a name, a start date and an end date. The dates default to seven days from today, or from the latest sprint's last day, and can be any range starting on any day. A sprint can start on the day the previous one ends, but two sprints can't start on the same day. Open a sprint to give it requirements: upload a PDF or paste text and the LLM splits it, or, while the sprint has none, **Copy requirements from an earlier sprint** to keep their numbers. You can then edit, add and delete requirements on the sprint's page. **edit** beside a sprint's name renames it, and changes its dates until it has summaries. Deleting a sprint deletes its requirements, summaries and flags. (The project-level requirements page stays until T-21 removes it.)
+5. **Team (dashboard):** on the project's edit page or the course overview, enter a name and click **Add team**. Open the team to rename it, with **edit** beside its name, or delete it. Names must be unique within a project, ignoring case.
+6. **Students (dashboard):** on the team page, enter each student's full name and GitHub username, plus the email they use in `Co-authored-by:` trailers if you have it (see below). This creates their account and course enrollment if they don't have them. New accounts can't log in until you give them a temporary password (see [Student logins](#student-logins)).
+7. **Repo (dashboard):** on the team page, enter the team's repo URL, such as `https://github.com/owner/repo`. A team has one repo: to use another, click **change**, which asks you to confirm. Once activity has been pulled from a repo, it can't be changed or removed. STRIVE checks that it can read the repo with the course's GitHub token rather than your own GitHub access, so the token's account needs access to private repos, and the token's repository access must include the repo (see [GitHub token](#github-token)).
 
 Good to know:
 
@@ -174,10 +202,11 @@ An instructor gives each student a temporary password, and shares it with them d
 
 Good to know:
 
-- **A password that breaks a password rule is refused,** with a message naming the rule, and nothing else on the form is saved.
+- **Every password field has an eye button** that shows or hides what you've typed, on the login page, the password change page and the temporary password fields on the team page. Each field toggles on its own, the button is reachable by keyboard and labelled "Show password" or "Hide password", and it never submits the form. Without JavaScript the fields are plain password fields and no button appears.
+- **A password that breaks a password rule is refused,** with a message naming the rule, and nothing else on the form is saved. There are three rules, the same everywhere a password is set (the password change page, temporary passwords on the team page, and generated ones): at least 8 characters, not only numbers, and not a common password. A password like the username is allowed. The password change page lists the rules and ticks them off as you type, with "Passwords match" under the confirm field. The common-password rule is marked "Checked when you save", because the list of common passwords stays on the server. These checks are hints, and the server checks every rule again on save. Without JavaScript the list is plain text.
 - **Spaces and line breaks around a password are dropped,** so a pasted one still works. A password of only spaces is refused.
-- **The password is never shown again.** The edit form says only whether the student has logged in and set their own password.
-- **Setting a new one replaces the student's own password,** and they must change it again at their next login. This is how to help a student who is locked out, since there's no password reset by email.
+- **The password is never shown again.** The edit form says only whether the student has set their own password.
+- **A password the student chose is never replaced from the team page.** Once a student has logged in and changed their temporary password, the edit form has no password field and says so, and the service refuses any attempt, so only they can change it. A student who hasn't logged in yet, or still has an unchanged temporary password, can be given a new one. If a student who chose their own forgets it, a site admin resets it in the Django admin, which makes them choose a new one at their next login. There's no password reset by email.
 - **Staff accounts and anyone who's an instructor or TA in any course** can only be given a password in the admin. Typing a password for one on the add form refuses the whole add.
 - **A student also enrolled in a course you don't teach** can only be given a password in the admin, so one course's instructor can't take over an account another course relies on. This applies on both forms, and adding them with the field blank still works.
 - **An existing account with a password and no enrollments** can't be added from the team page, with or without a temporary password, since it could be anyone's. Enroll it in the course in the admin first.
@@ -255,7 +284,7 @@ Defined in [`summaries/schemas.py`](summaries/schemas.py). This is a [shared con
 
 Flags are recomputed once every student's summary has succeeded, and replace the team's earlier flags. After a partial failure they stay as they were until a retry or a full run succeeds. There's one rule so far, `low-requirement-share` in [`dashboard/flags.py`](dashboard/flags.py).
 
-Each student's score is the sum of their verified, requirement-tied claims, weighted **minor 1, moderate 2, major 3**. Their share of the team's total is then compared with an equal share:
+Each student's score counts every artifact they cite in verified, requirement-tied claims once, at the highest significance any of those claims gives it, weighted **minor 1, moderate 2, major 3**. So splitting one PR across several claims doesn't add to a score, and two students who cite the same artifacts at the same significance get the same score. Their share of the team's total is then compared with an equal share:
 
 | Share, compared with an equal share | Result | On a team of 3 |
 |---|---|---|
@@ -266,6 +295,8 @@ Each student's score is the sum of their verified, requirement-tied claims, weig
 The rule only looks at the latest week in which **every student on the team has a summary**, so a missing summary never raises a flag. No flag is raised if a team has fewer than two students or no requirement-tied work that week.
 
 Flags describe observable activity, not character.
+
+To see how much a finished sprint's shares and flags vary from one generation to the next, run `python manage.py flag_stability <team_id> <sprint_id> [--runs 5]`. It regenerates every student's summary for the sprint from the artifacts already ingested, prints each student's share and severity on every run and their spread, then recomputes flags. It calls the LLM on every run and replaces the team's summaries for that sprint, so only run it on a team that's fine to use, such as our own repo or a seeded team.
 
 ### Disputes
 
@@ -401,7 +432,7 @@ None of this is built yet, except the `FlagDispute` model and [student logins](#
 ## Known limits of the alpha
 
 - **SQLite only:** the database is a local SQLite file. Debug, allowed hosts and the secret key come from the environment (see [Environment variables](#environment-variables)).
-- **One shared GitHub token:** every repo is read with `GITHUB_TOKEN`, and there's no GitHub OAuth login yet.
+- **One GitHub token per course:** each course's repos are read with the token an instructor saved on its GitHub token page (`GITHUB_TOKEN` only in development, with `STRIVE_ALLOW_SERVER_GITHUB_TOKEN`). A fine-grained, read-only token (see [GitHub token](#github-token)) limits what it can do. There's no GitHub OAuth login yet.
 - **Summaries run inside the web request,** because there are no background jobs.
 - **Long diffs are cut:** up to 100,000 characters of a diff are stored and at most 4,000 go into the prompt, or fewer in a busy week. The LLM may judge large changes from only part of the diff.
 - **Dropped claims aren't queued for review.** The pitch describes a TA review queue, but for now they can only be read in admin.

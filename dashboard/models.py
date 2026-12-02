@@ -135,3 +135,20 @@ class GenerationRun(models.Model):
 
     def __str__(self):
         return f"{self.team} generating since {self.started_at}"
+
+
+class FailedSummaries(models.Model):
+    """Which students' summaries failed in a team's latest run, so any instructor or TA can retry
+    them, even after logging out or when a colleague started the run.
+
+    One row per team: a newer run replaces it, and a run or retry where every student succeeds
+    deletes it. It holds student IDs and a sprint, never names, reasons or student work.
+    """
+
+    team = models.OneToOneField(Team, on_delete=models.CASCADE, related_name="failed_summaries")
+    sprint = models.ForeignKey(Sprint, on_delete=models.CASCADE, related_name="failed_summaries")
+    student_ids = models.JSONField(default=list)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Failed summaries for {self.team} in {self.sprint.name}"

@@ -41,6 +41,15 @@ if not SECRET_KEY:
         )
     SECRET_KEY = 'django-insecure-local-development-only'
 
+# Encrypts each course's GitHub token at rest (US-59). A Fernet key: see .env.example.
+STRIVE_ENCRYPTION_KEY = os.environ.get('STRIVE_ENCRYPTION_KEY', '').strip()
+
+# Development only: a course with no GitHub token of its own reads GitHub with GITHUB_TOKEN.
+# Off unless set to a true value, so a real course's repos are only read with its own token.
+STRIVE_ALLOW_SERVER_GITHUB_TOKEN = (
+    os.environ.get('STRIVE_ALLOW_SERVER_GITHUB_TOKEN', '').strip().lower() in {'1', 'true', 'yes', 'on'}
+)
+
 
 # Application definition
 
@@ -109,6 +118,15 @@ DATABASES = {
 
 AUTH_USER_MODEL = 'core.User'
 
+# Failed logins: after LOGIN_MAX_FAILURES for one username from one IP address within
+# LOGIN_FAILURE_WINDOW_MINUTES, that pair is refused for LOGIN_LOCKOUT_MINUTES (core/login_limits.py).
+# Set LOGIN_TRUSTED_PROXIES to the number of reverse proxies in front of the app, so the real client
+# address is read from X-Forwarded-For. Leave it 0 when nothing sits in front.
+LOGIN_MAX_FAILURES = 5
+LOGIN_FAILURE_WINDOW_MINUTES = 15
+LOGIN_LOCKOUT_MINUTES = 15
+LOGIN_TRUSTED_PROXIES = 0
+
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard:home'
 LOGOUT_REDIRECT_URL = 'login'
@@ -117,12 +135,15 @@ LOGOUT_REDIRECT_URL = 'login'
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
 
+# The shortest password allowed. The password change page's checklist shows the same number.
+PASSWORD_MIN_LENGTH = 8
+
+# Three rules, so a password that is long enough, not all digits and not a common one is fine.
+# There is no "too similar to your username" rule: it rejected passwords people could remember.
 AUTH_PASSWORD_VALIDATORS = [
     {
-        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
-    },
-    {
         'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'OPTIONS': {'min_length': PASSWORD_MIN_LENGTH},
     },
     {
         'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',

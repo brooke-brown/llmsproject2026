@@ -1,7 +1,14 @@
-"""Tests for US-44 (#127): the pages for generating temporary passwords. Made-up students only."""
+"""Tests for US-44 (#127) and US-61 (#179): the pages for generating temporary passwords.
+
+Confirming now opens a page with an Email link for each student and a Download CSV link, rather
+than only downloading the file, so these read the CSV from that link. Made-up students only.
+"""
 
 import csv
 import io
+import re
+from html import unescape
+from urllib.parse import unquote
 
 from django.test import Client
 from django.urls import reverse
@@ -21,8 +28,27 @@ def generate_url(project_id):
     return reverse("dashboard:passwords_generate", args=[project_id])
 
 
+def start(client, project_id):
+    """Open the confirm page as the instructor does, and return the one-time token its form carries."""
+    page = client.get(passwords_url(project_id)).content.decode()
+    return re.search(r'name="nonce" value="([^"]+)"', page).group(1)
+
+
+def post_generate(client, project_id, **extra):
+    """Confirm as the browser would, sending what the confirm page carried."""
+    return client.post(generate_url(project_id), {"nonce": start(client, project_id)}, **extra)
+
+
+def csv_text(response):
+    """The CSV behind the page's Download CSV link, which is built into the page (a data: URL)."""
+    link = re.search(r'<a\b[^>]*download="[^"]*"[^>]*\bhref="(data:text/csv[^"]*)"', response.content.decode())
+    if link is None:
+        link = re.search(r'<a\b[^>]*\bhref="(data:text/csv[^"]*)"[^>]*download', response.content.decode())
+    return unquote(unescape(link.group(1)).split(",", 1)[1])
+
+
 def rows(response):
-    return list(csv.DictReader(io.StringIO(response.content.decode())))
+    return list(csv.DictReader(io.StringIO(csv_text(response))))
 
 
 class PasswordPageTests(PasswordFixture):
@@ -59,29 +85,27 @@ class PasswordPageTests(PasswordFixture):
 
 
 class GenerateDownloadTests(PasswordFixture):
-    def test_confirming_downloads_a_csv_with_each_students_password(self):
-        response = self.client.post(generate_url(self.project.id))
-        self.assertEqual(response["Content-Type"].split(";")[0], "text/csv")
-        self.assertIn("attachment", response["Content-Disposition"])
+    def test_confirming_gives_a_csv_with_each_students_password(self):
+        response = post_generate(self.client, self.project.id)
         body = {row["github_login"]: row for row in rows(response)}
         self.assertEqual(set(body), {"new-student", "waiting-student"})
         self.new.refresh_from_db()
         self.assertTrue(self.new.check_password(body["new-student"]["temporary_password"]))
 
     def test_the_response_must_not_be_cached(self):
-        response = self.client.post(generate_url(self.project.id))
+        response = post_generate(self.client, self.project.id)
         self.assertIn("no-store", response["Cache-Control"])
 
     def test_the_passwords_can_not_be_downloaded_again(self):
-        first = rows(self.client.post(generate_url(self.project.id)))
+        first = rows(post_generate(self.client, self.project.id))
         self.assertEqual(self.client.get(generate_url(self.project.id)).status_code, 405)
         page = self.client.get(passwords_url(self.project.id))
         for row in first:
             self.assertNotContains(page, row["temporary_password"])
 
     def test_generating_again_gives_new_passwords(self):
-        first = {r["github_login"]: r["temporary_password"] for r in rows(self.client.post(generate_url(self.project.id)))}
-        second = {r["github_login"]: r["temporary_password"] for r in rows(self.client.post(generate_url(self.project.id)))}
+        first = {r["github_login"]: r["temporary_password"] for r in rows(post_generate(self.client, self.project.id))}
+        second = {r["github_login"]: r["temporary_password"] for r in rows(post_generate(self.client, self.project.id))}
         self.assertNotEqual(first["new-student"], second["new-student"])
 
     def test_a_blocked_account_appears_with_a_blank_password_and_a_note(self):
@@ -89,13 +113,13 @@ class GenerateDownloadTests(PasswordFixture):
         enroll(ta, self.other_course, Enrollment.Role.TA)
         ta.set_unusable_password()  # So it needs a password, but the admin must set it.
         ta.save()
-        body = {r["github_login"]: r for r in rows(self.client.post(generate_url(self.project.id)))}
+        body = {r["github_login"]: r for r in rows(post_generate(self.client, self.project.id))}
         self.assertEqual(body["busy-student"]["temporary_password"], "")
         self.assertIn("admin", body["busy-student"]["note"])
 
     def test_a_student_also_in_a_course_you_do_not_teach_is_not_given_a_password(self):
         enroll(self.waiting, self.other_course, Enrollment.Role.STUDENT)
-        body = {r["github_login"]: r for r in rows(self.client.post(generate_url(self.project.id)))}
+        body = {r["github_login"]: r for r in rows(post_generate(self.client, self.project.id))}
         self.assertEqual(body["waiting-student"]["temporary_password"], "")
         self.assertIn("course you don't teach", body["waiting-student"]["note"])
         self.waiting.refresh_from_db()

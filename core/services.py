@@ -6,6 +6,7 @@ import string
 from dataclasses import dataclass, field
 from datetime import timedelta
 from itertools import batched
+from urllib.parse import quote
 
 import requests
 from django.contrib.auth.hashers import make_password
@@ -24,6 +25,7 @@ from pypdf.errors import FileNotDecryptedError
 
 from core.models import (
     Course,
+    CourseSettings,
     Enrollment,
     Project,
     Repo,
@@ -33,7 +35,8 @@ from core.models import (
     TeamMembership,
     User,
 )
-from ingest.services import IngestError, github_client, ingest_error
+from core import tokens
+from ingest.services import IngestError, course_token, github_client, ingest_error
 from summaries.llm import LLMError, generate_structured
 from summaries.models import Claim, Summary
 
@@ -284,6 +287,7 @@ def set_temporary_password(student: User, password: str) -> None:
     Whitespace around it is dropped, since a pasted space or newline would stop the student
     logging in with the password they were told."""
     _refuse_unless_student_only(student)
+    _refuse_if_they_chose_their_own(student)
     password = password.strip()
     if not password:
         raise ProjectSetupError(
@@ -296,6 +300,21 @@ def set_temporary_password(student: User, password: str) -> None:
     student.set_password(password)
     student.must_change_password = True
     student.save(update_fields=["password", "must_change_password"])
+
+
+def _refuse_if_they_chose_their_own(student: User) -> None:
+    """Raise ProjectSetupError for a student who has logged in and chosen their own password,
+    so only they can change it. A student who hasn't logged in yet, or still has a temporary
+    password, can be given a new one. A site admin can still reset it in the Django admin,
+    which doesn't go through here.
+
+    The check reads the database, not the copy in hand, which may be from before they chose."""
+    student.refresh_from_db(fields=["password", "must_change_password", "last_login"])
+    if student.has_set_own_password:
+        raise ProjectSetupError(
+            f"{student.display_name} has set their own password, so it can't be replaced here. "
+            "If they forgot it, a site admin can reset it in the admin."
+        )
 
 
 def _set_password_as(instructor: User | None, student: User, password: str) -> None:
@@ -357,6 +376,150 @@ def remove_student(membership: TeamMembership) -> None:
         membership.delete()
 
 
+STAFF_ROLES = (Enrollment.Role.INSTRUCTOR, Enrollment.Role.TA)
+
+
+@dataclass
+class AddedStaff:
+    enrollment: Enrollment
+    # True when the username already had an account, which was enrolled unchanged.
+    existing_account: bool
+
+
+def add_course_staff(course: Course, username: str, full_name: str, email: str, role: str) -> AddedStaff:
+    """Enroll an instructor or TA in the course, or raise ProjectSetupError saying why not.
+
+    An existing account with this username is enrolled as it is: its name, email and password
+    stay. A new account gets no usable password, since a site admin sets staff passwords.
+    Someone already in the course, including as a student, is refused."""
+    role = _clean_staff_role(role)
+    username = _clean_staff_username(username)
+    with transaction.atomic():
+        user = User.objects.filter(username__iexact=username).first()
+        existing_account = user is not None
+        if user is None:
+            user = _create_staff(username, full_name, email)
+        else:
+            _refuse_if_in_course(user, course)
+        enrollment = Enrollment.objects.create(user=user, course=course, role=role)
+    return AddedStaff(enrollment=enrollment, existing_account=existing_account)
+
+
+def change_staff_role(enrollment: Enrollment, role: str) -> Enrollment:
+    """Switch an instructor or TA to the other staff role. The course's only instructor
+    can't be made a TA, since then nobody could set the course up."""
+    role = _clean_staff_role(role)
+    with transaction.atomic():
+        enrollment = _locked_staff_enrollment(enrollment)
+        if enrollment.role == Enrollment.Role.INSTRUCTOR and role != Enrollment.Role.INSTRUCTOR:
+            _refuse_only_instructor(enrollment, "made a TA")
+        enrollment.role = role
+        enrollment.save(update_fields=["role"])
+    return enrollment
+
+
+def remove_staff(enrollment: Enrollment) -> None:
+    """Take an instructor or TA out of the course. Their account and other courses stay.
+    Students leave through their team instead, which takes their summaries with them."""
+    with transaction.atomic():
+        enrollment = _locked_staff_enrollment(enrollment)
+        if enrollment.role == Enrollment.Role.INSTRUCTOR:
+            _refuse_only_instructor(enrollment, "removed")
+        enrollment.delete()
+
+
+def students_on_teams_count(course: Course) -> int:
+    """How many people are on a team in any of the course's projects, each counted once."""
+    return (
+        TeamMembership.objects.filter(team__project__course=course)
+        .values("user")
+        .distinct()
+        .count()
+    )
+
+
+def _locked_staff_enrollment(enrollment: Enrollment) -> Enrollment:
+    """The enrollment, re-read under a lock on its course so two instructors can't each
+    demote or remove the other at once. Student enrollments are refused."""
+    Course.objects.select_for_update().get(pk=enrollment.course_id)
+    enrollment = Enrollment.objects.select_related("user").get(pk=enrollment.pk)
+    if enrollment.role not in STAFF_ROLES:
+        raise ProjectSetupError(
+            f"{enrollment.user.username} is a student in this course. Students are changed "
+            "through their team."
+        )
+    return enrollment
+
+
+def _refuse_only_instructor(enrollment: Enrollment, change: str) -> None:
+    others = Enrollment.objects.filter(
+        course_id=enrollment.course_id, role=Enrollment.Role.INSTRUCTOR
+    ).exclude(pk=enrollment.pk)
+    if not others.exists():
+        raise ProjectSetupError(
+            f"{enrollment.user.display_name} is the course's only instructor, so they can't be "
+            f"{change}. Add another instructor first."
+        )
+
+
+def _clean_staff_role(role: str) -> str:
+    if role not in STAFF_ROLES:
+        raise ProjectSetupError("Choose instructor or TA.")
+    return role
+
+
+def _clean_staff_username(username: str) -> str:
+    username = username.strip()
+    # The username is also the new account's GitHub login, which is at most 39 characters.
+    limit = User._meta.get_field("github_login").max_length
+    if not username:
+        raise ProjectSetupError("Enter a username.")
+    try:
+        User.username_validator(username)
+    except ValidationError:
+        raise ProjectSetupError(
+            "Enter a valid username: letters, digits and @ . + - _ only."
+        ) from None
+    if len(username) > limit:
+        raise ProjectSetupError(f"Enter a username of {limit} characters or fewer.")
+    return username
+
+
+def _create_staff(username: str, full_name: str, email: str) -> User:
+    if not full_name.strip():
+        raise ProjectSetupError("Enter their full name, since this username has no account yet.")
+    first_name, last_name = _split_full_name(full_name)
+    email = _clean_email(email)
+    if User.objects.filter(github_login__iexact=username).exists():
+        raise ProjectSetupError(
+            f"Another account already has the GitHub username {username}, so this person "
+            "wasn't added. Use that account's username, or change it in the admin."
+        )
+    # With no password, create_user leaves the account unable to log in.
+    return User.objects.create_user(
+        username=username,
+        email=email,
+        github_login=username,
+        first_name=first_name,
+        last_name=last_name,
+    )
+
+
+def _refuse_if_in_course(user: User, course: Course) -> None:
+    enrollment = Enrollment.objects.filter(user=user, course=course).first()
+    if enrollment is None:
+        return
+    if enrollment.role == Enrollment.Role.STUDENT:
+        raise ProjectSetupError(
+            f"{user.username} is a student in this course, so they can't also be staff. "
+            "Remove them from their team first, then remove their student enrollment in the admin."
+        )
+    role = "an instructor" if enrollment.role == Enrollment.Role.INSTRUCTOR else "a TA"
+    raise ProjectSetupError(
+        f"{user.username} is already {role} in this course. Change their role below instead."
+    )
+
+
 def add_repo(team: Team, url: str) -> Repo:
     """Add a repo STRIVE can read on GitHub, or raise ProjectSetupError saying why it can't be."""
     if team.repos.exists():
@@ -364,7 +527,7 @@ def add_repo(team: Team, url: str) -> Repo:
             f"{team.name} already has a repo, and a team can only have one. Change it instead."
         )
     form = _valid_repo_form(team, url)
-    _check_repo_is_readable(form.instance)
+    _check_repo_is_readable(form.instance, team.project.course)
     return _save_repo_form(form)
 
 
@@ -383,7 +546,7 @@ def change_repo(repo: Repo, url: str) -> Repo:
     form = _valid_repo_form(repo.team, url, instance=repo)
     if form.instance.full_name.lower() == stored.lower():
         raise ProjectSetupError(DUPLICATE_REPO_MESSAGE)
-    _check_repo_is_readable(form.instance)
+    _check_repo_is_readable(form.instance, repo.team.project.course)
     return _save_repo_form(form)
 
 
@@ -422,14 +585,18 @@ def _save_repo_form(form) -> Repo:
         raise ProjectSetupError(DUPLICATE_REPO_MESSAGE) from None
 
 
-def _check_repo_is_readable(repo: Repo) -> None:
-    """Raise ProjectSetupError unless GITHUB_TOKEN can read the repo's metadata.
+def _check_repo_is_readable(repo: Repo, course: Course) -> None:
+    """Raise ProjectSetupError unless the course's GitHub token can read the repo's metadata.
 
     The messages are written here or in ingest and never copied from GitHub, so they can't
     carry the token.
     """
     try:
-        client = github_client()
+        token = course_token(course)
+    except IngestError:
+        raise ProjectSetupError(tokens.missing_token_message(for_instructor=True)) from None
+    try:
+        client = github_client(token)
         client.get_repo(repo.full_name)
     except IngestError as error:
         raise ProjectSetupError(str(error)) from None
@@ -437,23 +604,150 @@ def _check_repo_is_readable(repo: Repo) -> None:
         raise ProjectSetupError(CANT_REACH_GITHUB) from None
     except GithubException as error:
         if error.status in (403, 404) and not isinstance(error, RateLimitExceededException):
-            raise ProjectSetupError(_needs_access_message(client, repo)) from None
-        raise ProjectSetupError(str(ingest_error(error, repo))) from None
+            raise ProjectSetupError(_needs_access_message(client, repo, token)) from None
+        raise ProjectSetupError(str(ingest_error(error, repo, token))) from None
 
 
-def _needs_access_message(client, repo: Repo) -> str:
-    """Name the account behind GITHUB_TOKEN, since the instructor's own access doesn't count."""
+def _needs_access_message(client, repo: Repo, token: tokens.GitHubToken) -> str:
+    """Name the account behind the token, since the instructor's own access doesn't count.
+
+    A fine-grained token also can't see a private repo outside its repository access, even
+    when its account can, so the message says to check that too.
+    """
+    fine_grained = (
+        "If GITHUB_TOKEN is a fine-grained token, its repository access must include this repo."
+    )
     try:
         login = client.get_user().login
     except (GithubException, requests.RequestException):
+        if token.from_course:
+            return (
+                f"The course's GitHub token can't read {repo.full_name}, so it wasn't added. "
+                "Check the URL, and give the token's account access to this repo."
+            )
         return (
             f"STRIVE's GitHub account can't read {repo.full_name}, so it wasn't added. "
-            "Check the URL, and give the account behind GITHUB_TOKEN access to this repo."
+            "Check the URL, and give the account behind GITHUB_TOKEN access to this repo. "
+            f"{fine_grained}"
+        )
+    if token.from_course:
+        return (
+            f"The course's GitHub token belongs to {login}, which can't read {repo.full_name}, "
+            f"so it wasn't added. Check the URL, and give {login} access to this repo."
         )
     return (
         f"STRIVE reads GitHub as {login}, which can't read {repo.full_name}, so it wasn't added. "
-        f"Check the URL. Add {login} to this repo: your own access doesn't count."
+        f"Check the URL. Add {login} to this repo: your own access doesn't count. {fine_grained}"
     )
+
+
+# --- A course's GitHub token (US-59, #177) ---
+
+
+@dataclass
+class TokenAccess:
+    """Which of the course's repos a newly saved token can read, by full_name."""
+
+    login: str
+    readable: list[str] = field(default_factory=list)
+    unreadable: list[str] = field(default_factory=list)
+    # Not checked, because GitHub was unreachable or rate-limited partway through.
+    unchecked: list[str] = field(default_factory=list)
+
+    @property
+    def summary(self) -> str:
+        """Such as "Can read 11 of 12 repos. Can't read: acme/team-7", or "" with no repos."""
+        total = len(self.readable) + len(self.unreadable) + len(self.unchecked)
+        if not total:
+            return ""
+        noun = "repo" if total == 1 else "repos"
+        parts = [f"Can read {len(self.readable)} of {total} {noun}."]
+        if self.unreadable:
+            parts.append(f"Can't read: {', '.join(self.unreadable)}.")
+        if self.unchecked:
+            parts.append(f"Couldn't check, so try saving again later: {', '.join(self.unchecked)}.")
+        return " ".join(parts)
+
+
+def course_repo_names(course: Course) -> list[str]:
+    """Every repo's full_name in the course, across its projects, without repeats."""
+    names = Repo.objects.filter(team__project__course=course).values_list("full_name", flat=True)
+    return sorted(set(names), key=str.casefold)
+
+
+def set_course_github_token(course: Course, token: str, user: User) -> TokenAccess:
+    """Check GitHub accepts the token, save it encrypted for the course, and return which of
+    the course's repos it can read. It's saved even if it can't read some of them, so the
+    instructor can fix access on GitHub afterwards.
+
+    Raises ProjectSetupError, with nothing saved, if it's blank, GitHub rejects it or GitHub
+    can't be asked. No message or traceback holds the token.
+    """
+    token = token.strip()
+    if not token:
+        raise ProjectSetupError("Paste a GitHub token to save.")
+    if not tokens.can_store_tokens():
+        raise ProjectSetupError(tokens.NO_ENCRYPTION_KEY)
+    client = github_client(tokens.GitHubToken(token, from_course=True))
+    try:
+        login = client.get_user().login
+    except RateLimitExceededException:
+        raise ProjectSetupError(
+            "GitHub's rate limit was reached, so the token wasn't checked or saved. Try again later."
+        ) from None
+    except requests.RequestException:
+        raise ProjectSetupError(
+            "STRIVE couldn't reach GitHub to check the token, so it wasn't saved. Try again."
+        ) from None
+    except GithubException as error:
+        if error.status in (401, 403):
+            raise ProjectSetupError(
+                "GitHub didn't accept this token, so it wasn't saved. Check that you copied all "
+                "of it, and that it hasn't expired or been revoked."
+            ) from None
+        raise ProjectSetupError(
+            f"GitHub returned an error (status {error.status}) while checking the token, so it "
+            "wasn't saved. Try again later."
+        ) from None
+
+    access = TokenAccess(login=login)
+    _check_course_repos(client, course, access)
+    CourseSettings.objects.update_or_create(
+        course=course,
+        defaults={
+            "github_token_encrypted": tokens.encrypt(token),
+            "github_token_last4": token[-4:],
+            "github_token_login": login or "",
+            "github_token_set_by": user,
+            "github_token_set_at": timezone.now(),
+        },
+    )
+    return access
+
+
+def _check_course_repos(client, course: Course, access: TokenAccess) -> None:
+    names = course_repo_names(course)
+    for index, full_name in enumerate(names):
+        try:
+            client.get_repo(full_name)
+        except RateLimitExceededException:
+            access.unchecked.extend(names[index:])
+            return
+        except requests.RequestException:
+            access.unchecked.extend(names[index:])
+            return
+        except GithubException as error:
+            if error.status in (403, 404):
+                access.unreadable.append(full_name)
+            else:
+                access.unchecked.append(full_name)
+        else:
+            access.readable.append(full_name)
+
+
+def remove_course_github_token(course: Course) -> None:
+    """Forget the course's token. Its repos can't be read again until one is saved."""
+    CourseSettings.objects.filter(course=course).delete()
 
 
 def _create_student(github_login: str, first_name: str, last_name: str, email: str) -> User:
@@ -818,7 +1112,7 @@ def plan_team_import(project: Project, text: str, checked_repos: frozenset | set
         if team is not None:
             team.students.append(student)
 
-    unreadable = _unreadable_repos(repo_rows, checked_repos)
+    unreadable = _unreadable_repos(repo_rows, checked_repos, project.course)
     _mark_unreadable_repos(teams.values(), students_by_row, unreadable)
     errors.extend(unreadable.values())
     errors.sort(key=lambda error: error.row)
@@ -1011,7 +1305,7 @@ def _existing_account_notes(user: User, student: PlannedStudent) -> list[str]:
     return notes
 
 
-def _unreadable_repos(repo_rows, checked_repos) -> dict[str, RowError]:
+def _unreadable_repos(repo_rows, checked_repos, course: Course) -> dict[str, RowError]:
     """One GitHub check per distinct new repo not already checked, as a RowError on the first
     row that names it. Keyed by the repo's casefolded full name."""
     errors = {}
@@ -1019,7 +1313,7 @@ def _unreadable_repos(repo_rows, checked_repos) -> dict[str, RowError]:
         if key in checked_repos:
             continue
         try:
-            _check_repo_is_readable(Repo(full_name=full_name))
+            _check_repo_is_readable(Repo(full_name=full_name), course)
         except ProjectSetupError as error:
             errors[key] = RowError(row, str(error))
     return errors
@@ -1152,6 +1446,31 @@ def generate_temporary_passwords(project: Project, instructor: User) -> list[Pas
                 )
     rows.extend(_row(target, "") for target in plan.blocked)
     return rows
+
+
+PASSWORD_EMAIL_SUBJECT = "Your STRIVE login"
+
+
+def temporary_password_email_link(row: PasswordRow, login_url: str) -> str:
+    """A `mailto:` link that opens the instructor's own email app with this student's login
+    written out, or "" for a student with no email address or no password to send. STRIVE
+    sends no email itself. The subject and body are URL-encoded, and the body is kept short,
+    since some email apps limit how long a link can be."""
+    if not row.email or not row.password:
+        return ""
+    greeting = row.user.first_name if row.user is not None and row.user.first_name else row.name
+    username = row.user.username if row.user is not None else row.github_login
+    body = (
+        f"Hi {greeting},\n\n"
+        f"You can log in to STRIVE at {login_url}\n"
+        f"Username: {username}\n"
+        f"Temporary password: {row.password}\n\n"
+        "You'll choose your own password the first time you log in.\n"
+    )
+    return (
+        f"mailto:{quote(row.email, safe='@+')}"
+        f"?subject={quote(PASSWORD_EMAIL_SUBJECT, safe='')}&body={quote(body, safe='')}"
+    )
 
 
 def temporary_passwords_csv(rows) -> str:
