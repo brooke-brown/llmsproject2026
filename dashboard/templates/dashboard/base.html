@@ -70,7 +70,7 @@
     header.top { margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
     .bar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding-block: 12px; font-size: 14px; }
     .bar .brand { display: inline-flex; gap: 8px; align-items: center; color: var(--ink); font-weight: 700; letter-spacing: .1em; }
-    .bar .brand i, article.login .brand i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+    .bar .brand i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
     .bar .nav { display: flex; flex-wrap: wrap; gap: 4px 16px; }
     .bar .nav a { color: var(--ink); font-weight: 600; }
 
@@ -406,8 +406,11 @@
     article.form-card label { display: block; font-size: 13.5px; font-weight: 600; }
     article.form-card button { width: 100%; }
 
-    /* Pages without a top bar: the login card carries its own brand */
-    article.login .brand { display: flex; gap: 8px; align-items: center; margin-bottom: 20px; font-size: 18px; font-weight: 700; letter-spacing: .1em; color: var(--ink); }
+    /* Pages without a top bar: the login card carries its own brand, the name with the full
+       logo to its right, centred together. */
+    article.login .brand { display: flex; gap: 16px; justify-content: center; align-items: center; margin-bottom: 24px; }
+    article.login .brand .wordmark { font-size: 26px; font-weight: 700; letter-spacing: .14em; line-height: 1; color: var(--ink); }
+    article.login .brand .logo { width: 60px; height: auto; }
     article.login h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
     article.login label { margin-bottom: 12px; }
     article.login input { margin-top: 4px; }
