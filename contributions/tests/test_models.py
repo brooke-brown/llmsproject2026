@@ -8,7 +8,6 @@ tests expect a read-only `Contribution.sprints`, which US-33 will use for its sp
 """
 
 from datetime import UTC, date, datetime
-from decimal import Decimal
 from unittest import mock
 
 from django.apps import apps
@@ -127,7 +126,7 @@ class ContributionFieldTests(ContributionTestCase):
             date=day(1),
             category="design",
             description="Sketched the checkout flow",
-            hours=Decimal("1.50"),
+            hours=2,
         )
         contribution.refresh_from_db()
 
@@ -136,7 +135,7 @@ class ContributionFieldTests(ContributionTestCase):
         self.assertEqual(contribution.date, day(1))
         self.assertEqual(contribution.category, "design")
         self.assertEqual(contribution.description, "Sketched the checkout flow")
-        self.assertEqual(contribution.hours, Decimal("1.50"))
+        self.assertEqual(contribution.hours, 2)
 
     def test_team_and_student_are_foreign_keys(self):
         fields = contribution_model()._meta
@@ -173,18 +172,20 @@ class ContributionFieldTests(ContributionTestCase):
         contribution.refresh_from_db()
         self.assertIsNone(contribution.hours)
 
-    def test_hours_are_a_decimal_field(self):
-        self.assertIsInstance(contribution_model()._meta.get_field("hours"), models.DecimalField)
+    def test_hours_are_a_whole_number_field(self):
+        self.assertIsInstance(
+            contribution_model()._meta.get_field("hours"), models.PositiveSmallIntegerField
+        )
 
     def test_hours_in_range_are_accepted(self):
-        for hours in ("0.25", "1", "7.5", "24"):
+        for hours in (1, 8, 24):
             with self.subTest(hours=hours):
-                self.build(hours=Decimal(hours)).full_clean()
+                self.build(hours=hours).full_clean()
 
     def test_hours_out_of_range_are_refused(self):
-        for hours in ("-1", "0", "0.24", "24.01", "25"):
+        for hours in (0, 25, 100):
             with self.subTest(hours=hours):
-                self.assert_field_refused(self.build(hours=Decimal(hours)), "hours")
+                self.assert_field_refused(self.build(hours=hours), "hours")
 
     def test_created_at_is_set_once_and_updated_at_on_every_save(self):
         later = datetime(2026, 9, 5, 12, 0, tzinfo=UTC)

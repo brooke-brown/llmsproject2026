@@ -1,11 +1,14 @@
 from django import forms
+from django.contrib.admin.forms import AdminAuthenticationForm
 from django.contrib.auth.forms import (
     AdminPasswordChangeForm,
     AdminUserCreationForm,
+    AuthenticationForm,
     PasswordChangeForm,
 )
 from django.core.exceptions import ValidationError
 
+from core import login_limits
 from core.models import Repo, Sprint
 from core.services import (
     DUPLICATE_REPO_MESSAGE,
@@ -15,9 +18,62 @@ from core.services import (
 )
 
 
+class LoginLimitMixin:
+    """Refuses a username from an IP address that has failed too often, before the password is
+    even checked, so the right password doesn't get in either. The message is the same for any
+    username, so it never says whether one exists. Mix into an AuthenticationForm."""
+
+    def clean(self):
+        username = self.cleaned_data.get("username")
+        ip_address = login_limits.client_ip(self.request)
+        if username and login_limits.is_locked(username, ip_address):
+            raise ValidationError(login_limits.locked_message(), code="locked")
+        try:
+            cleaned_data = super().clean()
+        except ValidationError as error:
+            if username and error.code == "invalid_login":
+                login_limits.record_failure(username, ip_address)
+            raise
+        if username:
+            login_limits.clear(username, ip_address)
+        return cleaned_data
+
+
+class LimitedAuthenticationForm(LoginLimitMixin, AuthenticationForm):
+    pass
+
+
+class LimitedAdminAuthenticationForm(LoginLimitMixin, AdminAuthenticationForm):
+    pass
+
+
 class ChangePasswordForm(PasswordChangeForm):
     """Requires a password that really is new, since whoever set a temporary one knows it,
-    and ends any forced change on saving."""
+    and ends any forced change on saving. Wrong old passwords are limited like wrong logins,
+    since a temporary password is what leads here."""
+
+    def __init__(self, *args, request=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.request = request
+
+    def clean_old_password(self):
+        username = self.user.get_username()
+        ip_address = login_limits.client_ip(self.request)
+        if login_limits.is_locked(username, ip_address):
+            raise ValidationError(login_limits.locked_message(), code="locked")
+        try:
+            old_password = super().clean_old_password()
+        except ValidationError as error:
+            if error.code == "password_incorrect":
+                login_limits.record_failure(username, ip_address)
+            raise
+        login_limits.clear(username, ip_address)
+        return old_password
+
+    def validate_password_for_user(self, user, password_field_name="new_password2"):
+        # Django checks the confirm field, so its errors would show under that one. The rules are
+        # about the new password, so they're shown, and attached, under the new password field.
+        super().validate_password_for_user(user, "new_password1")
 
     def clean(self):
         cleaned_data = super().clean()

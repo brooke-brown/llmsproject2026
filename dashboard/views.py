@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.db.models import Count
 from django.contrib.auth.decorators import login_required
@@ -5,6 +6,7 @@ from django.contrib.auth.views import PasswordChangeView, RedirectURLMixin
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import ngettext
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
@@ -35,6 +37,13 @@ def home(request):
     return render(
         request, "dashboard/home.html", {"courses": courses, "student_courses": student_courses}
     )
+
+
+@login_required
+@require_GET
+def menu(request):
+    # The links come from the navigation context processor, as they do for the panel.
+    return render(request, "dashboard/menu.html")
 
 
 @login_required
@@ -86,6 +95,13 @@ class ChangePasswordView(RedirectURLMixin, PasswordChangeView):
     # Where to go with no `next`, or one on another site.
     next_page = "dashboard:home"
 
+    def get_form_kwargs(self):
+        # The form needs the request for the address that wrong old passwords came from.
+        return {**super().get_form_kwargs(), "request": self.request}
+
+    def get_context_data(self, **kwargs):
+        return {**super().get_context_data(**kwargs), "password_min_length": settings.PASSWORD_MIN_LENGTH}
+
     def form_valid(self, form):
         response = super().form_valid(form)
         messages.success(self.request, "Your password was changed.")
@@ -107,7 +123,7 @@ def course_overview(request, course_id):
                 course, services.parse_ids(request.GET.getlist("sprint"))
             ),
             "generating_team_ids": services.generating_team_ids(course),
-            "retry_team_ids": services.team_ids_to_retry(request.session),
+            "retry_team_ids": services.team_ids_to_retry(course),
             "can_set_up": services.is_course_instructor(request.user, course),
             # The overview's forms return here, keeping the sprints chosen in its menus.
             "next": request.get_full_path(),
@@ -232,7 +248,7 @@ def generate_team_summaries(request, team_id):
 def retry_failed_summaries(request, team_id):
     team = services.get_team_for_staff(request.user, team_id)
     try:
-        generation = services.retry_failed_summaries(team, request.session)
+        generation = services.retry_failed_summaries(team)
     except services.GenerationError as error:
         return _show_refusal(request, team, error)
     if generation is None:
@@ -442,12 +458,19 @@ def _requirements_page(requirement):
     return redirect("dashboard:sprint", sprint_id=requirement.sprint_id)
 
 
-def _change_requirement(request, destination, change, *args):
-    """Run a change, say if it was refused, and return to the requirements page."""
+# Tags a message about a requirement, so the sprint page shows its requirements open.
+REQUIREMENT_MESSAGE = "requirement-change"
+
+
+def _change_requirement(request, destination, change, *args, success=""):
+    """Run a change, say how it went, and return to the requirements page."""
     try:
         change(*args)
     except setup.ProjectSetupError as error:
-        messages.error(request, str(error))
+        messages.error(request, str(error), extra_tags=REQUIREMENT_MESSAGE)
+    else:
+        if success:
+            messages.success(request, success, extra_tags=REQUIREMENT_MESSAGE)
     return destination
 
 
@@ -457,7 +480,8 @@ def requirement_edit(request, requirement_id):
     requirement = services.get_requirement_for_instructor(request.user, requirement_id)
     text = request.POST.get("text", "")
     return _change_requirement(
-        request, _requirements_page(requirement), setup.edit_requirement, requirement, text
+        request, _requirements_page(requirement), setup.edit_requirement, requirement, text,
+        success=f"Saved requirement {requirement.number}.",
     )
 
 
@@ -466,7 +490,8 @@ def requirement_edit(request, requirement_id):
 def requirement_delete(request, requirement_id):
     requirement = services.get_requirement_for_instructor(request.user, requirement_id)
     return _change_requirement(
-        request, _requirements_page(requirement), setup.delete_requirement, requirement
+        request, _requirements_page(requirement), setup.delete_requirement, requirement,
+        success=f"Deleted requirement {requirement.number}.",
     )
 
 
@@ -599,12 +624,24 @@ def repo_remove(request, repo_id):
     return _change_team(request, repo.team_id, success, setup.remove_repo, repo)
 
 
-def _render_sprint(request, sprint, import_form=None, edit_form=None):
+def _render_sprint(request, sprint, import_form=None, edit_form=None, can_edit=True):
+    """The sprint's page. Only instructors (`can_edit`) get controls that change it; TAs can
+    only read its dates and requirements."""
     locked = sprint.summaries.exists()
-    editing = edit_form is not None or request.GET.get("edit") == "1"
-    has_requirements = sprint.requirements.exists()
+    editing = can_edit and (edit_form is not None or request.GET.get("edit") == "1")
+    requirements = list(sprint.requirements.order_by("number"))
+    editing_requirement_id = None
+    if can_edit:
+        wanted = services.parse_id(request.GET.get("edit_requirement"))
+        if any(requirement.id == wanted for requirement in requirements):
+            editing_requirement_id = wanted
+    # The requirements are hidden until asked for, but stay open while one is being edited or
+    # the page is saying how a change to one went.
+    requirements_open = editing_requirement_id is not None or any(
+        REQUIREMENT_MESSAGE in message.extra_tags.split() for message in messages.get_messages(request)
+    )
     copy_sources = []
-    if not has_requirements:
+    if can_edit and not requirements:
         copy_sources = list(
             sprint.project.sprints.exclude(pk=sprint.pk)
             .annotate(requirement_count=Count("requirements"))
@@ -617,8 +654,10 @@ def _render_sprint(request, sprint, import_form=None, edit_form=None):
         {
             "sprint": sprint,
             "project": sprint.project,
-            "requirements": sprint.requirements.order_by("number"),
-            "editing_requirement_id": services.parse_id(request.GET.get("edit_requirement")),
+            "requirements": requirements,
+            "editing_requirement_id": editing_requirement_id,
+            "requirements_open": requirements_open,
+            "can_edit": can_edit,
             "import_form": import_form or RequirementImportForm(),
             "editing": editing,
             "edit_form": edit_form
@@ -647,7 +686,9 @@ def sprint_create(request, project_id):
 
 @login_required
 def sprint(request, sprint_id):
-    return _render_sprint(request, services.get_sprint_for_instructor(request.user, sprint_id))
+    sprint = services.get_sprint_for_staff(request.user, sprint_id)
+    can_edit = services.is_course_instructor(request.user, sprint.project.course)
+    return _render_sprint(request, sprint, can_edit=can_edit)
 
 
 @login_required
@@ -809,30 +850,42 @@ def team_import_confirm(request, project_id):
 def passwords(request, project_id):
     """Say how many students would get a temporary password. Nothing is changed here."""
     project = services.get_project_for_instructor(request.user, project_id)
+    plan = setup.plan_temporary_passwords(project, request.user)
+    token = services.issue_generate_token(request.session, project.id) if plan.count else ""
     return render(
-        request,
-        "dashboard/passwords.html",
-        {"project": project, "plan": setup.plan_temporary_passwords(project, request.user)},
+        request, "dashboard/passwords.html", {"project": project, "plan": plan, "token": token}
     )
+
+
+def _never_cached(response):
+    # The only copy of these passwords, so no browser or proxy should keep one.
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @login_required
 @require_POST
 def passwords_generate(request, project_id):
-    """Generate the passwords and send them back once, as a download that isn't cached."""
+    """Generate the passwords and show them once, with an Email link for each student and a CSV."""
     project = services.get_project_for_instructor(request.user, project_id)
     if not setup.plan_temporary_passwords(project, request.user).count:
         messages.info(request, "No students need a temporary password.")
         return redirect("dashboard:passwords", project_id=project.id)
+    if not services.use_generate_token(request.session, project.id, request.POST.get("nonce")):
+        # A reload, or a stale tab: nothing is generated and no passwords are shown.
+        return _never_cached(render(request, "dashboard/passwords_gone.html", {"project": project}))
     try:
         rows = setup.generate_temporary_passwords(project, request.user)
     except setup.ProjectSetupError as error:
         messages.error(request, str(error))
         return redirect("dashboard:passwords", project_id=project.id)
-    response = HttpResponse(
-        setup.temporary_passwords_csv(rows), content_type="text/csv; charset=utf-8"
+    login_url = request.build_absolute_uri(reverse("login"))
+    for row in rows:
+        row.mailto = setup.temporary_password_email_link(row, login_url)
+    return _never_cached(
+        render(
+            request,
+            "dashboard/passwords_result.html",
+            {"project": project, "rows": rows, "csv": setup.temporary_passwords_csv(rows)},
+        )
     )
-    response["Content-Disposition"] = 'attachment; filename="strive-temporary-passwords.csv"'
-    # The only copy of these passwords, so no browser or proxy should keep one.
-    response["Cache-Control"] = "no-store"
-    return response

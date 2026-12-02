@@ -1,4 +1,5 @@
 import math
+import secrets
 import re
 from collections import Counter
 from contextlib import contextmanager
@@ -35,7 +36,7 @@ from summaries.llm import LLMError
 from summaries.models import Claim, Summary
 
 from . import flags
-from .models import Flag, FlagDispute, GenerationRun
+from .models import FailedSummaries, Flag, FlagDispute, GenerationRun
 
 STAFF_ROLES = [Enrollment.Role.INSTRUCTOR, Enrollment.Role.TA]
 # How long a run may hold its team: the GitHub pull, plus up to 3 LLM calls of 2 minutes each
@@ -43,7 +44,6 @@ STAFF_ROLES = [Enrollment.Role.INSTRUCTOR, Enrollment.Role.TA]
 RUN_MINUTES_FOR_PULL = 10
 RUN_MINUTES_PER_STUDENT = 6
 RESULTS_SESSION_KEY = "run_results"
-RETRY_SESSION_KEY = "failed_summaries"  # {team ID: {"sprint_id": ..., "student_ids": [...]}}
 
 
 def _withdrawn():
@@ -512,6 +512,13 @@ def get_project_for_instructor(user, project_id):
 def get_sprint_for_instructor(user, sprint_id):
     sprint = get_object_or_404(Sprint.objects.select_related("project__course"), pk=sprint_id)
     check_course_instructor(user, sprint.project.course)
+    return sprint
+
+
+def get_sprint_for_staff(user, sprint_id):
+    """The sprint, for an instructor or TA in its course. Only instructors may change it."""
+    sprint = get_object_or_404(Sprint.objects.select_related("project__course"), pk=sprint_id)
+    check_course_staff(user, sprint.project.course)
     return sprint
 
 
@@ -995,13 +1002,14 @@ def _add_sprint_status(team, sprint, today):
 
 
 def course_projects_with_teams(course, chosen_sprint_ids=(), now=None):
-    """The course's projects, each with its requirements by number, its teams and their
-    students, and the sprint it shows.
+    """The course's projects, each with its sprints, its teams and their students, and the
+    sprint it shows.
 
     Each project has `started_sprints` (for generating, oldest first), `menu_sprints` (newest
     first), `overview_sprint` (see overview_sprint; IDs in `chosen_sprint_ids` pick it),
     `other_sprint_ids` (the sprints other projects were explicitly given in `chosen_sprint_ids`,
-    so its menu keeps those choices without pinning the others' defaults) and `has_sprints`.
+    so its menu keeps those choices without pinning the others' defaults), `all_sprints` (every
+    sprint, oldest first, for links to their pages) and `has_sprints`.
 
     Each project's `ranked_teams` has teams flagged in its overview sprint first, then warned
     teams, then teams with an open dispute in any sprint, then the rest, each group sorted by
@@ -1031,7 +1039,6 @@ def course_projects_with_teams(course, chosen_sprint_ids=(), now=None):
     projects = list(
         course.projects.order_by("id").prefetch_related(
             "sprints",
-            Prefetch("sprints__requirements", queryset=Requirement.objects.order_by("number")),
             Prefetch("teams", queryset=teams),
         )
     )
@@ -1042,7 +1049,8 @@ def course_projects_with_teams(course, chosen_sprint_ids=(), now=None):
         for sprint in project.started_sprints:
             sprint.label = sprint_label(sprint)
             sprint.is_running = sprint.end_date >= today
-        project.has_sprints = bool(project.sprints.all())
+        project.all_sprints = sorted(project.sprints.all(), key=lambda sprint: sprint.start_date)
+        project.has_sprints = bool(project.all_sprints)
         project.default_sprint = default_sprint(project, now)
         project.overview_sprint = overview_sprint(project.menu_sprints, chosen_sprint_ids, now)
         for team in project.teams.all():
@@ -1269,7 +1277,9 @@ def _write_sprint_summaries(team, students, sprint):
     if not failures:
         flags.compute_flags(team)
     covered = sprint.covered_through(reporting_today())
-    return TeamGeneration(team, sprint, len(students), failures, covered)
+    generation = TeamGeneration(team, sprint, len(students), failures, covered)
+    remember_retry(generation)
+    return generation
 
 
 def generating_team_ids(course):
@@ -1334,15 +1344,15 @@ def _finish_run(run):
 
 
 def save_run_result(session, generation):
-    """Keep what the overview needs to report on a finished run: its message and who to retry.
+    """Keep the message the overview shows for a finished run.
 
     It's in the session, not a message on the response, because the browser may have left by
-    now. A run outlasts other requests, so its copy of the session is out of date. Holding the
-    database's lock while rereading and saving means nothing saved meanwhile is overwritten.
+    now. Who to retry is saved in the database instead (remember_retry), so it outlives the
+    session. A run outlasts other requests, so its copy of the session is out of date. Holding
+    the database's lock while rereading and saving means nothing saved meanwhile is overwritten.
     """
     with transaction.atomic():
         _reread(session)
-        remember_retry(session, generation)
         results = session.setdefault(RESULTS_SESSION_KEY, [])
         results.append({"succeeded": generation.succeeded, "message": generation.message})
         session.save()
@@ -1383,48 +1393,69 @@ def generate_team_sprint_summaries(team, sprint):
         return _write_sprint_summaries(team, students, sprint)
 
 
-def retry_failed_summaries(team, session):
-    """Write summaries again for only the students whose summaries failed, or return None
-    if the session has nothing to retry for this team.
+def retry_failed_summaries(team):
+    """Write summaries again for only the students whose summaries failed, or return None if
+    nothing is saved to retry for this team.
 
     Ingest doesn't run again, so every student's summary for the sprint uses the same GitHub
-    data. Anyone who has left the team since is skipped. A retry remembered by the weekly
-    flow, with no sprint, has nothing to retry, so it's cleared.
+    data. Anyone who has left the team since is skipped. Which students failed is read from
+    the database (see FailedSummaries), so any instructor or TA of the course can retry it.
     """
-    retries = session.get(RETRY_SESSION_KEY, {})
-    retry = retries.get(str(team.id))
-    if retry is None:
+    saved = FailedSummaries.objects.filter(team=team).select_related("sprint").first()
+    if saved is None:
         return None
-    if "sprint_id" not in retry:
-        retries.pop(str(team.id))
-        session[RETRY_SESSION_KEY] = retries
-        return None
-    students = _team_students(team, only_ids=retry["student_ids"])
-    sprint = Sprint.objects.filter(pk=retry["sprint_id"], project_id=team.project_id).first()
-    if sprint is None:
-        raise GenerationError("That sprint no longer exists, so nothing was retried.")
+    students = _team_students(team, only_ids=saved.student_ids)
     with _team_run(team, len(students)):
-        return _write_sprint_summaries(team, students, sprint)
+        return _write_sprint_summaries(team, students, saved.sprint)
 
 
-def remember_retry(session, generation):
-    """Keep this team's failed students in the session, replacing any it had, or clear them
-    if none failed."""
-    retries = session.get(RETRY_SESSION_KEY, {})
-    key = str(generation.team.id)
+def remember_retry(generation):
+    """Save this team's failed students, replacing any saved before, or clear them if none failed."""
     if generation.failures:
-        # Retried for the same sprint.
-        retries[key] = {
-            "sprint_id": generation.sprint.id,
-            "student_ids": [failure.student.id for failure in generation.failures],
-        }
+        FailedSummaries.objects.update_or_create(
+            team=generation.team,
+            defaults={
+                "sprint": generation.sprint,
+                "student_ids": [failure.student.id for failure in generation.failures],
+            },
+        )
     else:
-        retries.pop(key, None)
-    session[RETRY_SESSION_KEY] = retries
+        FailedSummaries.objects.filter(team=generation.team).delete()
 
 
-def team_ids_to_retry(session):
-    """The IDs of the teams with failed summaries to retry in this session. A retry remembered
-    by the weekly flow can't run, so it doesn't count."""
-    retries = session.get(RETRY_SESSION_KEY, {})
-    return {int(team_id) for team_id, retry in retries.items() if "sprint_id" in retry}
+def team_ids_to_retry(course):
+    """The IDs of the course's teams with failed summaries to retry."""
+    return set(
+        FailedSummaries.objects.filter(team__project__course=course).values_list("team_id", flat=True)
+    )
+
+
+GENERATE_TOKENS_KEY = "password_generate_tokens"  # {project ID: [one-time tokens]}
+MAX_OPEN_TOKENS = 5
+
+
+def issue_generate_token(session, project_id) -> str:
+    """A one-time token for the "Generate student passwords" confirm form, kept in the session.
+
+    Reloading the page that shows the passwords sends the same token again, and a token works
+    once, so a reload can't generate new passwords that replace the ones just emailed. A few
+    are kept at once, so a second tab can confirm too."""
+    tokens = session.get(GENERATE_TOKENS_KEY, {})
+    token = secrets.token_urlsafe(16)
+    tokens[str(project_id)] = [*tokens.get(str(project_id), []), token][-MAX_OPEN_TOKENS:]
+    session[GENERATE_TOKENS_KEY] = tokens
+    return token
+
+
+def use_generate_token(session, project_id, token) -> bool:
+    """Spend a token from issue_generate_token. False for one that was already used, or that
+    belongs to another project or was never issued."""
+    tokens = session.get(GENERATE_TOKENS_KEY, {})
+    open_tokens = tokens.get(str(project_id), [])
+    match = next((t for t in open_tokens if secrets.compare_digest(t, token or "")), None)
+    if match is None:
+        return False
+    open_tokens.remove(match)
+    tokens[str(project_id)] = open_tokens
+    session[GENERATE_TOKENS_KEY] = tokens
+    return True

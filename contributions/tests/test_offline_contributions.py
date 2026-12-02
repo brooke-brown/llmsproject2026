@@ -15,7 +15,6 @@ The issue leaves some names and wording open. These tests expect:
 
 import re
 from datetime import UTC, date, datetime
-from decimal import Decimal
 from html import unescape
 from unittest import mock
 
@@ -46,7 +45,7 @@ VALID = {
     "date": "2026-08-12",
     "category": "meeting",
     "description": "Ran the planning meeting.",
-    "hours": "1.5",
+    "hours": "2",
 }
 
 
@@ -152,7 +151,7 @@ class OfflineContributionsTestCase(TestCase):
             "date": date(2026, 8, 12),
             "category": Contribution.Category.MEETING,
             "description": "Ran the planning meeting.",
-            "hours": Decimal("1.50"),
+            "hours": 2,
         }
         values.update(fields)
         return Contribution.objects.create(
@@ -305,7 +304,7 @@ class AddContributionTests(OfflineContributionsTestCase):
         self.assertEqual(contribution.date, date(2026, 8, 12))
         self.assertEqual(contribution.category, Contribution.Category.MEETING)
         self.assertEqual(contribution.description, "Ran the planning meeting.")
-        self.assertEqual(contribution.hours, Decimal("1.5"))
+        self.assertEqual(contribution.hours, 2)
 
     def test_hours_are_optional(self):
         for data in (without(VALID, "hours"), {**VALID, "hours": ""}):
@@ -380,19 +379,19 @@ class AddContributionTests(OfflineContributionsTestCase):
         self.assertIn("Sprint 2", row)
 
     def test_hours_outside_the_limits_are_rejected(self):
-        for hours, limit in (("0.24", "0.25"), ("0", "0.25"), ("-1", "0.25"), ("24.25", "24")):
+        for hours, limit in (("0", "1"), ("-1", "1"), ("25", "24"), ("100", "24")):
             with self.subTest(hours=hours):
                 self.assert_rejected({**VALID, "hours": hours}, "hours", limit)
 
     def test_hours_on_the_limits_are_accepted(self):
-        for hours in ("0.25", "24"):
+        for hours in ("1", "24"):
             with self.subTest(hours=hours):
                 Contribution.objects.all().delete()
 
                 response = self.client.post(add_url(self.project.id), {**VALID, "hours": hours})
 
                 self.assertRedirects(response, list_url(self.project.id))
-                self.assertEqual(Contribution.objects.get().hours, Decimal(hours))
+                self.assertEqual(Contribution.objects.get().hours, int(hours))
 
     def test_what_i_typed_is_kept_when_rejected(self):
         response = self.client.post(
@@ -401,7 +400,7 @@ class AddContributionTests(OfflineContributionsTestCase):
                 "date": TOMORROW.isoformat(),
                 "category": "design",
                 "description": "Sketched the new layout.",
-                "hours": "2.75",
+                "hours": "6",
             },
         )
 
@@ -409,7 +408,7 @@ class AddContributionTests(OfflineContributionsTestCase):
         self.assertIn('value="2026-09-04"', content)
         self.assertRegex(content, r'value="design"[^>]*\bselected')
         self.assertIn("Sketched the new layout.", content)
-        self.assertIn('value="2.75"', content)
+        self.assertIn('value="6"', content)
 
     def test_i_cannot_add_for_someone_else_or_another_team(self):
         response = self.client.post(
@@ -451,7 +450,7 @@ class EditContributionTests(OfflineContributionsTestCase):
         self.assertIn('value="2026-08-12"', content)
         self.assertRegex(content, r'value="design"[^>]*\bselected')
         self.assertIn("Sketched the new layout.", content)
-        self.assertRegex(content, r'value="1\.50?"')
+        self.assertIn('value="2"', content)
 
     def test_opening_the_form_changes_nothing(self):
         contribution = self.make_contribution()
@@ -479,7 +478,7 @@ class EditContributionTests(OfflineContributionsTestCase):
         self.assertEqual(contribution.date, date(2026, 8, 20))
         self.assertEqual(contribution.category, Contribution.Category.PLANNING)
         self.assertEqual(contribution.description, "Planned the next sprint.")
-        self.assertEqual(contribution.hours, Decimal("3"))
+        self.assertEqual(contribution.hours, 3)
 
     def test_editing_uses_the_same_rules_as_adding(self):
         contribution = self.make_contribution()
@@ -487,7 +486,7 @@ class EditContributionTests(OfflineContributionsTestCase):
             ({**VALID, "date": TOMORROW.isoformat()}, "date", "can't be in the future"),
             ({**VALID, "description": "   "}, "description", "required"),
             ({**VALID, "description": "x" * 1001}, "description", r"1,?000"),
-            ({**VALID, "hours": "24.25"}, "hours", "24"),
+            ({**VALID, "hours": "25"}, "hours", "24"),
         )
 
         for data, field, message in cases:

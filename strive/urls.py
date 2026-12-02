@@ -18,11 +18,19 @@ from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.urls import include, path
 
+from core.forms import LimitedAdminAuthenticationForm, LimitedAuthenticationForm
 from dashboard.views import ChangePasswordView
+
+# The admin login gets the same limit as the login page.
+admin.site.login_form = LimitedAdminAuthenticationForm
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('accounts/login/', auth_views.LoginView.as_view(), name='login'),
+    path(
+        'accounts/login/',
+        auth_views.LoginView.as_view(authentication_form=LimitedAuthenticationForm),
+        name='login',
+    ),
     path('accounts/logout/', auth_views.LogoutView.as_view(), name='logout'),
     path('accounts/password_change/', ChangePasswordView.as_view(), name='password_change'),
     path('', include('dashboard.urls')),

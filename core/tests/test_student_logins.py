@@ -88,8 +88,6 @@ class SetTemporaryPasswordTests(TestCase):
             ("short1x", "too short"),
             ("password123", "too common"),
             ("83749283749", "entirely numeric"),
-            # Only caught if the user is passed to the validators.
-            ("sample-casey1", "too similar"),
         ]
         for password, rule in cases:
             with self.subTest(rule=rule):

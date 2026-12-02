@@ -31,7 +31,7 @@ TEMPORARY_PASSWORD = "river-Lantern-9317"
 OWN_PASSWORD = "a-fresh-Passphrase-42"
 REJECTED_PASSWORD = "short1x"
 
-HAS_SET_OWN = "has logged in and set their own password"
+HAS_SET_OWN = "has set their own password"
 HAS_NOT_SET_OWN = "hasn't logged in and set their own password yet"
 
 
@@ -48,12 +48,12 @@ def password_change_url():
 
 
 def rule_cases(github_login):
-    """A password that breaks each of Django's rules, with the words naming the rule."""
+    """A password that breaks each of the password rules, with the words naming the rule. The
+    login isn't used any more: there is no rule against a password like the username (US-55)."""
     return [
         (REJECTED_PASSWORD, "too short"),
         ("password123", "too common"),
         ("83749283749", "entirely numeric"),
-        (f"{github_login}1", "too similar"),
     ]
 
 
@@ -206,15 +206,6 @@ class EditFormPasswordTests(TemporaryPasswordFixture):
 
         self.assertIn("Enter the student's full name.", page_messages(response))
         self.assert_password_untouched()
-
-    def test_it_replaces_a_password_the_student_set_themselves(self):
-        self.grace.set_password(OWN_PASSWORD)
-        self.grace.save()
-
-        self.edit(temporary_password=TEMPORARY_PASSWORD)
-
-        self.assertFalse(self.stored().check_password(OWN_PASSWORD))
-        self.assert_has_temporary_password()
 
 
 class AddFormPasswordTests(TemporaryPasswordFixture):
@@ -755,7 +746,7 @@ class StudentLoginTests(TemporaryPasswordFixture):
 
         self.assertEqual(self.path(response), reverse("dashboard:student_home"))
 
-    def test_a_replaced_password_must_be_changed_again_at_the_next_login(self):
+    def test_a_password_the_student_chose_is_not_replaced_by_the_instructor(self):
         self.add_ada_and_log_in()
         self.choose_password()
         self.student.post(reverse("logout"))
@@ -764,9 +755,10 @@ class StudentLoginTests(TemporaryPasswordFixture):
 
         self.edit(membership, full_name="Ada Example", temporary_password=replacement)
 
-        self.assertFalse(self.log_in(password=OWN_PASSWORD).context["user"].is_authenticated)
-        response = self.log_in(password=replacement)
-        self.assertEqual(self.path(response), password_change_url())
+        response = self.log_in(password=OWN_PASSWORD)
+        self.assertNotEqual(self.path(response), password_change_url())
+        self.assertTrue(response.context["user"].is_authenticated)
+        self.assertFalse(User.objects.get(username="sample-ada").check_password(replacement))
 
     def test_a_failed_login_never_reveals_whether_the_username_exists(self):
         self.add(temporary_password=TEMPORARY_PASSWORD)

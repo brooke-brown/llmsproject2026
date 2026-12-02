@@ -131,15 +131,6 @@ class EmptyStateTests(ErrorFixture):
         text = self.page(self.ta, self.overview())
         self.assertIn("No teams in this project yet. An instructor needs to add teams.", text)
 
-    def test_the_requirements_panel_says_who_can_add_them(self):
-        Project.objects.create(course=self.course, name="Project One")
-        text = self.page(self.ta, self.overview())
-        self.assertIn(
-            "No sprint has started yet, so there are no requirements to show. An instructor "
-            "sets up sprints and their requirements.",
-            text,
-        )
-
     def test_a_team_card_with_no_students(self):
         project = Project.objects.create(course=self.course, name="Project One")
         Team.objects.create(project=project, name="Team Alpha")

@@ -15,7 +15,7 @@ from ingest.models import Artifact
 from summaries.models import Claim, Summary
 from summaries.tests.week_shim import sprint_for_week
 
-from .test_course_overview import enroll, make_user, team_url
+from .test_course_overview import enroll, main_html, make_user, team_url
 
 Role = Enrollment.Role
 Status = Claim.Status
@@ -198,7 +198,7 @@ class SummaryPageClaimTests(SummaryPageFixture):
         response = self.get_summary_page()
 
         self.assertContains(response, "sample-org/app:pr:12")
-        self.assertNotContains(response, "()")
+        self.assertNotIn("()", main_html(response))
 
     def test_links_come_from_the_artifacts_not_the_cited_id_strings(self):
         # A cited ID with no matching artifact can't be linked, so it isn't shown.

@@ -6,6 +6,7 @@ from ingest.services import REPORTING_TIME_ZONE
 from .models import MAX_DESCRIPTION_LENGTH, MAX_HOURS, MIN_HOURS, Contribution
 
 HOURS_LIMITS = f"Hours must be between {MIN_HOURS} and {MAX_HOURS}."
+HOURS_WHOLE = "Enter hours as a whole number, such as 2."
 
 
 class SingleLineBreakCharField(forms.CharField):
@@ -23,17 +24,17 @@ class ContributionForm(forms.ModelForm):
     description = SingleLineBreakCharField(
         max_length=MAX_DESCRIPTION_LENGTH, widget=forms.Textarea(attrs={"rows": 4})
     )
-    # No max_digits: the limits below already cap it, and it would add a second, vaguer error.
-    hours = forms.DecimalField(
+    # A number field that steps by one hour, so the browser offers whole numbers only.
+    hours = forms.IntegerField(
         label="Hours spent",
         required=False,
         min_value=MIN_HOURS,
         max_value=MAX_HOURS,
-        decimal_places=2,
+        widget=forms.NumberInput(attrs={"step": 1}),
         error_messages={
+            "invalid": HOURS_WHOLE,
             "min_value": HOURS_LIMITS,
             "max_value": HOURS_LIMITS,
-            "max_decimal_places": "Enter hours to at most two decimal places.",
         },
     )
 
