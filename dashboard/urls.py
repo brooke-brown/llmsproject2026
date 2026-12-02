@@ -15,7 +15,10 @@ urlpatterns = [
         views.flag_dispute,
         name="flag_dispute",
     ),
+    path("courses/new/", views.course_create, name="course_create"),
     path("courses/<int:course_id>/", views.course_overview, name="course_overview"),
+    path("courses/<int:course_id>/rename/", views.course_rename, name="course_rename"),
+    path("courses/<int:course_id>/delete/", views.course_delete, name="course_delete"),
     path(
         "courses/<int:course_id>/generating/",
         views.course_generating_status,

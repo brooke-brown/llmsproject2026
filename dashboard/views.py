@@ -28,12 +28,13 @@ from .models import FlagDispute
 
 @login_required
 def home(request):
-    # Login lands here, so this is also what sends each person to the right place.
+    # Login lands here, so this is also what sends each person to the right place. Links that
+    # mean this page, such as the header's Courses, add ?all=1 so one course doesn't skip it.
     courses = services.course_cards(request.user)
     student_courses = services.student_courses(request.user)
     if student_courses and not courses:
         return redirect("dashboard:student_home")
-    if len(courses) == 1 and not student_courses:
+    if len(courses) == 1 and not student_courses and request.GET.get("all") != "1":
         return redirect("dashboard:course_overview", course_id=courses[0].id)
     return render(
         request, "dashboard/home.html", {"courses": courses, "student_courses": student_courses}
@@ -112,6 +113,9 @@ class ChangePasswordView(RedirectURLMixin, PasswordChangeView):
 @login_required
 def course_overview(request, course_id):
     course = services.get_course_for_staff(request.user, course_id)
+    query = request.GET.copy()
+    query.pop("edit", None)
+    back = _with_query(request.path, query)
     for result in services.take_run_results(request.session):
         add_message = messages.success if result["succeeded"] else messages.error
         add_message(request, result["message"])
@@ -127,8 +131,11 @@ def course_overview(request, course_id):
             "retry_team_ids": services.team_ids_to_retry(course),
             "can_set_up": services.is_course_instructor(request.user, course),
             "has_github_token": services.has_github_token(course),
-            # The overview's forms return here, keeping the sprints chosen in its menus.
-            "next": request.get_full_path(),
+            "editing": request.GET.get("edit") == "1",
+            # The overview's forms return here, keeping the sprints chosen in its menus but
+            # not the open rename field.
+            "next": back,
+            "rename_link": _with_query(request.path, query, edit="1"),
         },
     )
 
@@ -203,6 +210,13 @@ def team(request, team_id):
             "editing_membership_id": services.parse_id(request.GET.get("edit_student")),
         },
     )
+
+
+def _with_query(path, query, **extra):
+    """The path with the query, plus any extra parameters."""
+    query = query.copy()
+    query.update(extra)
+    return f"{path}?{query.urlencode()}" if query else path
 
 
 def _redirect_back(request, default):
@@ -430,6 +444,49 @@ def enrollment_remove(request, enrollment_id):
         if enrollment.user_id == request.user.id:
             return redirect("dashboard:home")
     return redirect("dashboard:course_people", course_id=enrollment.course_id)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def course_create(request):
+    services.check_can_create_course(request.user)
+    name = request.POST.get("name", "")
+    if request.method == "POST":
+        try:
+            course = setup.create_course(request.user, name)
+        except setup.ProjectSetupError as error:
+            # Rendered here rather than redirected, so what was typed is still there.
+            messages.error(request, str(error))
+        else:
+            messages.success(request, f"Created {course.name}. Now create its first project.")
+            return redirect("dashboard:course_overview", course_id=course.id)
+    return render(request, "dashboard/course_new.html", {"name": name})
+
+
+@login_required
+@require_POST
+def course_rename(request, course_id):
+    course = services.get_course_for_instructor(request.user, course_id)
+    try:
+        setup.rename_course(course, request.POST.get("name", ""))
+    except setup.ProjectSetupError as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"Renamed the course to {course.name}.")
+    return _redirect_back(request, redirect("dashboard:course_overview", course_id=course.id))
+
+
+@login_required
+@require_POST
+def course_delete(request, course_id):
+    course = services.get_course_for_instructor(request.user, course_id)
+    try:
+        setup.delete_course(course)
+    except setup.ProjectSetupError as error:
+        messages.error(request, str(error))
+        return redirect("dashboard:course_overview", course_id=course.id)
+    messages.success(request, f"Deleted {course.name}.")
+    return redirect("dashboard:home")
 
 
 @login_required

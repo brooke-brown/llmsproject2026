@@ -92,6 +92,9 @@
     .menu-links .menu-projects > li { margin-bottom: 8px; }
     .menu-links .menu-project { display: block; color: var(--muted); }
     .menu-links .menu-project-links a { display: block; padding: 2px 0; }
+    .menu-links .menu-add { margin: 0 0 14px; font-size: 14px; }
+    .course-settings .name-edit { margin-bottom: 12px; }
+    .course-settings .name-edit input[type="text"] { font-size: inherit; font-weight: inherit; }
     .menu-links .menu-footer { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
     .menu-links .menu-footer form { margin: 0; }
     .menu-links .menu-footer button { margin: 0; padding: 4px 12px; width: auto; }
@@ -400,7 +403,7 @@
       {% if not nav_restricted %}
       {% if nav_staff or nav_student %}
       <nav class="nav" aria-label="Main">
-        {% if nav_staff %}<a href="{% url 'dashboard:home' %}">Courses</a>{% endif %}
+        {% if nav_staff %}<a href="{% url 'dashboard:home' %}?all=1">Courses</a>{% endif %}
         {% if nav_student %}<a href="{% url 'dashboard:student_home' %}">My projects</a>{% endif %}
       </nav>
       {% endif %}
