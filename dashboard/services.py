@@ -1,4 +1,5 @@
 import math
+import secrets
 import re
 from collections import Counter
 from contextlib import contextmanager
@@ -1409,3 +1410,34 @@ def team_ids_to_retry(course):
     return set(
         FailedSummaries.objects.filter(team__project__course=course).values_list("team_id", flat=True)
     )
+
+
+GENERATE_TOKENS_KEY = "password_generate_tokens"  # {project ID: [one-time tokens]}
+MAX_OPEN_TOKENS = 5
+
+
+def issue_generate_token(session, project_id) -> str:
+    """A one-time token for the "Generate student passwords" confirm form, kept in the session.
+
+    Reloading the page that shows the passwords sends the same token again, and a token works
+    once, so a reload can't generate new passwords that replace the ones just emailed. A few
+    are kept at once, so a second tab can confirm too."""
+    tokens = session.get(GENERATE_TOKENS_KEY, {})
+    token = secrets.token_urlsafe(16)
+    tokens[str(project_id)] = [*tokens.get(str(project_id), []), token][-MAX_OPEN_TOKENS:]
+    session[GENERATE_TOKENS_KEY] = tokens
+    return token
+
+
+def use_generate_token(session, project_id, token) -> bool:
+    """Spend a token from issue_generate_token. False for one that was already used, or that
+    belongs to another project or was never issued."""
+    tokens = session.get(GENERATE_TOKENS_KEY, {})
+    open_tokens = tokens.get(str(project_id), [])
+    match = next((t for t in open_tokens if secrets.compare_digest(t, token or "")), None)
+    if match is None:
+        return False
+    open_tokens.remove(match)
+    tokens[str(project_id)] = open_tokens
+    session[GENERATE_TOKENS_KEY] = tokens
+    return True
