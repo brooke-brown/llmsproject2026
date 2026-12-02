@@ -485,6 +485,24 @@ def get_course_for_instructor(user, course_id):
     return course
 
 
+def get_enrollment_for_instructor(user, enrollment_id):
+    """The enrollment, or 404 if it doesn't exist and 403 if the user doesn't teach its course."""
+    enrollment = get_object_or_404(
+        Enrollment.objects.select_related("course", "user"), pk=enrollment_id
+    )
+    check_course_instructor(user, enrollment.course)
+    return enrollment
+
+
+def course_staff(course):
+    """The course's instructors, then its TAs, each by name."""
+    return (
+        Enrollment.objects.filter(course=course, role__in=STAFF_ROLES)
+        .select_related("user")
+        .order_by("role", "user__first_name", "user__last_name", "user__username")
+    )
+
+
 def get_project_for_instructor(user, project_id):
     project = get_object_or_404(Project.objects.select_related("course"), pk=project_id)
     check_course_instructor(user, project.course)

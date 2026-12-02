@@ -193,7 +193,7 @@
     .sprint-links { margin: 10px 0 24px; color: var(--muted); font-size: 13.5px; }
 
     /* Instructor setup: new project, editing a name, and the setup and requirements pages */
-    .page-actions { display: flex; justify-content: flex-end; margin: 0 0 16px; }
+    .page-actions { display: flex; gap: 10px; justify-content: flex-end; margin: 0 0 16px; }
     .titled { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
     .edit-link { color: var(--muted); font-size: 12.5px; }
     .name-edit { display: flex; flex: 1 1 auto; gap: 10px; align-items: center; margin: 0; }
@@ -226,6 +226,13 @@
     .narrow :is(input[type="text"], input[type="datetime-local"]) { height: auto; margin: 4px 0 0; padding: 7px 10px; }
     .setup-panel .fields input { height: auto; margin-bottom: 0; padding: 6px 10px; font-size: 13.5px; }
     .setup-panel > a { font-size: 13.5px; }
+    .setup-panel .fields select { height: auto; margin: 4px 0 0; padding: 6px 32px 6px 10px; font-size: 13.5px; font-weight: 400; }
+    /* People page: each person's role is a small select beside its change and remove links. */
+    .person { align-items: center; }
+    .person code { margin-left: 6px; font-size: 12.5px; }
+    .role-change { display: flex; gap: 8px; align-items: center; }
+    .role-change select { width: auto; height: auto; margin: 0; padding: 3px 28px 3px 8px; font-size: 13px; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .setup-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
     .setup-row span { color: var(--muted); }
     .setup-row .missing { color: var(--warn); }
