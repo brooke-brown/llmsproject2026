@@ -152,10 +152,12 @@ class SideMenuTests(FindImportFixture):
         self.assertEqual(response.status_code, 200)
         return main_html(response)
 
-    def test_the_side_menu_has_import_under_each_project(self):
+    def test_the_side_menu_no_longer_lists_import_per_project(self):
+        # The menu is a short list (Courses, Add course, Change password, Log out); import is
+        # reached from the course overview and the project's edit page.
         menu = self.menu(self.instructor)
         for project in (self.with_teams, self.without_teams):
-            self.assertEqual(len(self.import_links(menu, project)), 1, project.name)
+            self.assertEqual(self.import_links(menu, project), [], project.name)
 
 
 class StaffOnlyTests(FindImportFixture):

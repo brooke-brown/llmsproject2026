@@ -1,40 +1,11 @@
 {# The side menu's links, shared by the panel in base.html and the no-JavaScript menu page. #}
-{% if nav_menu_courses %}
-<p class="menu-heading">Courses</p>
-<ul class="menu-courses">
-  {% for course in nav_menu_courses %}
-  <li>
-    <a class="menu-course" href="{% url 'dashboard:course_overview' course.id %}">{{ course.name }}</a>
-    {% if course.menu_projects %}
-    <ul class="menu-projects">
-      {% for project in course.menu_projects %}
-      <li>
-        <span class="menu-project">{{ project.name }}</span>
-        <ul class="menu-project-links">
-          <li><a href="{% url 'dashboard:course_overview' course.id %}#project-{{ project.id }}">Overview</a></li>
-          {% if course.menu_is_instructor %}
-          <li><a href="{% url 'dashboard:project_setup' project.id %}">Edit project</a></li>
-          <li><a href="{% url 'dashboard:team_import' project.id %}">Import teams and students</a></li>
-          {% endif %}
-        </ul>
-      </li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-  </li>
-  {% endfor %}
+<ul class="menu-list">
+  {% if nav_staff %}<li><a href="{% url 'dashboard:home' %}?all=1">Courses</a></li>{% endif %}
+  {% if nav_student %}<li><a href="{% url 'dashboard:student_home' %}">My projects</a></li>{% endif %}
+  {% if nav_can_create_course %}<li><a href="{% url 'dashboard:course_create' %}">Add course</a></li>{% endif %}
+  <li><a href="{% url 'password_change' %}">Change password</a></li>
 </ul>
-{% endif %}
-{% if nav_can_create_course %}
-<p class="menu-add"><a href="{% url 'dashboard:course_create' %}">Add course</a></p>
-{% endif %}
-{% if nav_student %}
-<p class="menu-heading"><a href="{% url 'dashboard:student_home' %}">My projects</a></p>
-{% endif %}
-<div class="menu-footer">
-  <a href="{% url 'password_change' %}">Change password</a>
-  <form action="{% url 'logout' %}" method="post">
-    {% csrf_token %}
-    <button type="submit" class="secondary outline">Log out</button>
-  </form>
-</div>
+<form class="menu-logout" action="{% url 'logout' %}" method="post">
+  {% csrf_token %}
+  <button type="submit">Log out</button>
+</form>
