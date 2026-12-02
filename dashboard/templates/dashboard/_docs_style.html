@@ -1,0 +1,36 @@
+{# Styles for the documentation pages only, on top of base.html's. #}
+<style>
+  .docs-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; align-items: start; }
+  .docs-nav { position: sticky; top: 16px; font-size: 14px; }
+  .docs-nav h2 { margin: 18px 0 6px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  .docs-nav h2:first-of-type { margin-top: 0; }
+  .docs-nav ul { margin: 0; padding: 0; list-style: none; }
+  .docs-nav li { margin: 0; padding: 0; list-style: none; }
+  .docs-nav a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--muted); }
+  .docs-nav a:hover { background: var(--panel2); color: var(--ink); text-decoration: none; }
+  .docs-nav a[aria-current="page"] { background: var(--panel2); color: var(--ink); font-weight: 600; }
+  .docs-nav .docs-home { margin-bottom: 14px; }
+  .doc { max-width: 720px; line-height: 1.6; }
+  .doc h1 { margin-bottom: 6px; }
+  .doc .lede { margin: 0 0 24px; color: var(--muted); font-size: 16px; }
+  .doc h2 { margin: 32px 0 10px; font-size: 19px; }
+  .doc h3 { margin: 22px 0 8px; font-size: 16px; }
+  .doc ol, .doc ul { margin-bottom: 16px; }
+  .doc li { margin-bottom: 6px; }
+  .doc ol li::marker { color: var(--accent); font-weight: 600; }
+  .doc strong.ui { color: var(--ink); font-weight: 600; }
+  .doc .tip { margin: 16px 0; padding: 10px 14px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--panel2); font-size: 14px; }
+  .doc .tip.caution { border-left-color: var(--warn); }
+  .doc .next { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  .docs-index .cards { margin-bottom: 30px; }
+  .docs-index a.card-link { color: inherit; text-decoration: none; }
+  .docs-index a.card-link article.card { height: 100%; transition: border-color .15s ease; }
+  .docs-index a.card-link:is(:hover, :focus-visible) article.card { border-color: var(--accent); }
+  .docs-index article.card { gap: 4px; }
+  .docs-index article.card h3 { margin: 0; font-size: 16px; }
+  .docs-index article.card p { margin: 0; color: var(--muted); font-size: 14px; }
+  @media (max-width: 760px) {
+    .docs-layout { grid-template-columns: 1fr; gap: 12px; }
+    .docs-nav { position: static; }
+  }
+</style>

@@ -1,0 +1,32 @@
+<p>Instructors and TAs generate summaries one team at a time, for one sprint. STRIVE pulls the team's GitHub activity for the sprint, writes each student's summary, and checks every claim against GitHub.</p>
+
+<h2>Before you start</h2>
+<ul>
+  <li>The project has a sprint that has started. See <a href="{% url 'dashboard:docs_page' 'set-up-a-project' %}">Set up a project and its sprints</a>.</li>
+  <li>The sprint has requirements, so claims can be tied to them. See <a href="{% url 'dashboard:docs_page' 'add-requirements' %}">Add requirements</a>.</li>
+  <li>The team has students and a repo. See <a href="{% url 'dashboard:docs_page' 'create-a-team' %}">Create a team</a>.</li>
+</ul>
+
+<h2>Generate a team's summaries</h2>
+<ol>
+  <li>Open the course's overview.</li>
+  <li>On the team's card, pick the <strong class="ui">Sprint</strong>.</li>
+  <li>Choose <strong class="ui">Generate summaries</strong>. The button shows <strong class="ui">Generating…</strong> and the team's progress while it runs.</li>
+</ol>
+<p>A team can only have one run at a time. You can leave the page while it runs.</p>
+
+<h2>If some summaries fail</h2>
+<p>The team's card is labelled <strong>Incomplete</strong> and gets a <strong class="ui">Retry failed summaries</strong> button. Retrying generates only those students again. Any instructor or TA on the course can retry.</p>
+
+<h2>What you get</h2>
+<ul>
+  <li><strong>One summary per student per sprint.</strong> Generating again replaces it.</li>
+  <li>Each claim links to its commits, pull requests, reviews or issues on GitHub. Claims STRIVE couldn't verify are left out and counted in a "couldn't be verified" note.</li>
+  <li>Requirement tags and significance are the LLM's judgment, and are labelled that way.</li>
+</ul>
+
+<h2>Sprints that haven't ended</h2>
+<p>You can generate a sprint that's still running. Its summaries cover the sprint's first day through today and are labelled <strong>in progress</strong>. They count toward the team page's shares, but never raise flags. Generate the sprint again once it has ended for complete summaries and flags.</p>
+<p>Flags are worked out once a sprint has ended and every student on the team has a complete summary for it.</p>
+
+<p class="next">Next: <a href="{% url 'dashboard:docs_page' 'read-reports' %}">Read reports and flags</a></p>

@@ -1,0 +1,26 @@
+<p>Only a course's instructors can change it. All of these start on the course's overview: open the <strong class="ui">Menu</strong>, choose <strong class="ui">Courses</strong>, then the course.</p>
+
+<h2>Rename a course</h2>
+<ol>
+  <li>On the course's overview, choose <strong class="ui">rename</strong> next to its name.</li>
+  <li>Type the new name and choose <strong class="ui">Save</strong>.</li>
+</ol>
+
+<h2>Add instructors and TAs</h2>
+<ol>
+  <li>On the course's overview, choose <strong class="ui">People</strong>.</li>
+  <li>Under <strong class="ui">Add person</strong>, enter their <strong class="ui">Username</strong>, <strong class="ui">Full name</strong> and, optionally, <strong class="ui">Email</strong>.</li>
+  <li>Pick a <strong class="ui">Role</strong>: instructor or TA, and add them.</li>
+</ol>
+<p class="tip">A username that already has an account enrolls that account, and its name, email and password stay as they are. A brand-new account can't log in until a site admin sets its password, since temporary passwords are for students only.</p>
+<p>Students aren't added here: they're added to teams. See <a href="{% url 'dashboard:docs_page' 'create-a-team' %}">Create a team</a>.</p>
+
+<h3>Change someone's role, or remove them</h3>
+<p>On the <strong class="ui">People</strong> page, use <strong class="ui">change role</strong> to switch someone between instructor and TA, or <strong class="ui">remove</strong> to take them off the course. Their account stays.</p>
+
+<h2>Edit a project</h2>
+<p>Each project on the overview has an <strong class="ui">Edit project</strong> link, where you manage its sprints, teams and peer evaluations. See <a href="{% url 'dashboard:docs_page' 'set-up-a-project' %}">Set up a project and its sprints</a>.</p>
+
+<h2>Delete a course</h2>
+<p>A course can only be deleted once it has no projects. Delete its projects first (from each project's <strong class="ui">Edit project</strong> page), then choose <strong class="ui">Delete course</strong> on the overview.</p>
+<p class="tip caution">Deleting is permanent. Deleting a project also deletes its sprints, requirements, teams, summaries, offline contributions and peer ratings. Students keep their accounts.</p>

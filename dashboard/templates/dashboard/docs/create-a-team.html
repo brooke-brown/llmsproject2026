@@ -1,0 +1,47 @@
+<p>Teams belong to a project, not to the whole course. Only instructors can create and change teams. You can add teams one at a time, or import a whole class from a CSV file.</p>
+
+<h2>Add a team</h2>
+<ol>
+  <li>On the project's edit page (<strong class="ui">Edit project</strong> on the course overview), find the <strong class="ui">Teams</strong> panel.</li>
+  <li>Type a team name and choose <strong class="ui">Add team</strong>.</li>
+  <li>Open the new team to add its students and repo.</li>
+</ol>
+
+<h2>Add students to a team</h2>
+<ol>
+  <li>On the team's page, find <strong class="ui">Add a student</strong>.</li>
+  <li>Enter their <strong class="ui">Full name</strong> and <strong class="ui">GitHub username</strong>, and optionally their <strong class="ui">Email</strong>.</li>
+  <li>Optionally, set a <strong class="ui">Temporary password</strong>. Without one, a new student can't log in yet; you can give them one later. See <a href="{% url 'dashboard:docs_page' 'student-passwords' %}">Give students their passwords</a>.</li>
+  <li>Choose <strong class="ui">Add student</strong>.</li>
+</ol>
+<p class="tip">The GitHub username matters: it's how STRIVE matches commits, pull requests and reviews to each student. Students also use it to log in.</p>
+<p>To change a student's details, choose <strong class="ui">edit</strong> next to them. <strong class="ui">remove</strong> takes them off the team; their account stays.</p>
+
+<h2>Add the team's repo</h2>
+<ol>
+  <li>On the team's page, under <strong class="ui">Repo</strong>, paste the GitHub repo URL, such as <code>https://github.com/owner/repo</code>.</li>
+  <li>Choose <strong class="ui">Add repo</strong>.</li>
+</ol>
+<p>A team has one repo. STRIVE reads GitHub with its own account, so for a private repo, that account needs access. Activity is pulled when you generate summaries.</p>
+<p class="tip caution">Once summaries cite a repo's activity, the repo can't be changed or removed.</p>
+
+<h2>Import teams and students from a CSV</h2>
+<ol>
+  <li>On the project's edit page, choose <strong class="ui">Import teams and students</strong>.</li>
+  <li>Choose <strong class="ui">Download a template</strong> if you want a starting file. Each row is one student, with these columns, in any order:
+    <ul>
+      <li><strong>team</strong>: the team's name. A name already in the project adds to that team.</li>
+      <li><strong>name</strong>: the student's full name.</li>
+      <li><strong>github_login</strong>: their GitHub username.</li>
+      <li><strong>email</strong> (optional)</li>
+      <li><strong>repo_url</strong> (optional): the team's GitHub repo.</li>
+    </ul>
+  </li>
+  <li>Choose the file and <strong class="ui">Upload and preview</strong>.</li>
+  <li>Check the preview, then choose <strong class="ui">Confirm import</strong>. Nothing is saved until you confirm.</li>
+</ol>
+
+<h2>Rename or delete a team</h2>
+<p>On the team's page, use <strong class="ui">edit</strong> next to its name, or <strong class="ui">Delete team</strong> at the bottom. Deleting a team permanently deletes its summaries, disputes, offline contributions, peer ratings, repo and pulled activity. Students keep their accounts.</p>
+
+<p class="next">Next: <a href="{% url 'dashboard:docs_page' 'student-passwords' %}">Give students their passwords</a></p>

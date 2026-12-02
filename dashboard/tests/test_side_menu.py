@@ -1,7 +1,7 @@
 """Tests for the side menu (US-56, #174), opened from a menu button on every page.
 
 The menu is one vertical list: Courses (staff), My projects (students), Add course (anyone who
-can create one) and Change password, then Log out at the bottom. A small × closes it.
+can create one), Documentation and Change password, then Log out at the bottom. A small × closes it.
 
 Every name here is made up. Pages are fetched through the real test client. The menu's
 JavaScript can't run here, so those criteria are checked against the markup and script it
@@ -259,10 +259,10 @@ class OpenAndCloseTests(SideMenuFixture):
 
 
 class MenuContentsTests(SideMenuFixture):
-    def test_instructors_see_courses_add_course_change_password_then_log_out(self):
+    def test_instructors_see_courses_add_course_documentation_change_password_then_log_out(self):
         self.assertEqual(
             link_texts(self.panel(self.instructor)),
-            ["Courses", "Add course", "Change password", "Log out"],
+            ["Courses", "Add course", "Documentation", "Change password", "Log out"],
         )
 
     def test_each_item_links_to_its_page(self):
@@ -272,19 +272,19 @@ class MenuContentsTests(SideMenuFixture):
         self.assertIn(f'href="{reverse("password_change")}"', panel)
 
     def test_tas_see_courses_but_not_add_course(self):
-        self.assertEqual(link_texts(self.panel(self.ta)), ["Courses", "Change password", "Log out"])
+        self.assertEqual(link_texts(self.panel(self.ta)), ["Courses", "Documentation", "Change password", "Log out"])
 
     def test_students_see_my_projects_instead_of_courses(self):
         panel = self.panel(self.student, reverse("dashboard:student_home"))
         self.assertIn(f'href="{reverse("dashboard:student_home")}"', panel)
-        self.assertEqual(link_texts(panel), ["My projects", "Change password", "Log out"])
+        self.assertEqual(link_texts(panel), ["My projects", "Documentation", "Change password", "Log out"])
 
     def test_someone_who_is_staff_in_one_course_and_a_student_in_another_sees_both(self):
         both = make_user("sample-both", "Bea", "Both")
         enroll(both, self.course, Role.TA)
         enroll(both, self.other_course, Role.STUDENT)
         self.assertEqual(
-            link_texts(self.panel(both)), ["Courses", "My projects", "Change password", "Log out"]
+            link_texts(self.panel(both)), ["Courses", "My projects", "Documentation", "Change password", "Log out"]
         )
 
     def test_it_does_not_list_each_course_and_project(self):

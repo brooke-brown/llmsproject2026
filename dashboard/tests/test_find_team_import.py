@@ -153,7 +153,7 @@ class SideMenuTests(FindImportFixture):
         return main_html(response)
 
     def test_the_side_menu_no_longer_lists_import_per_project(self):
-        # The menu is a short list (Courses, Add course, Change password, Log out); import is
+        # The menu is a short list (Courses, Add course, Documentation, Change password, Log out); import is
         # reached from the course overview and the project's edit page.
         menu = self.menu(self.instructor)
         for project in (self.with_teams, self.without_teams):

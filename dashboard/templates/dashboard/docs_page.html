@@ -1,0 +1,28 @@
+{% extends "dashboard/base.html" %}
+
+{% block title %}{{ guide.title }} · Documentation · STRIVE{% endblock %}
+
+{% block head_extra %}{% include "dashboard/_docs_style.html" %}{% endblock %}
+
+{% block crumb %}<span class="crumb"><a href="{% url 'dashboard:docs' %}">Documentation</a> / {{ guide.title }}</span>{% endblock %}
+
+{% block content %}
+<div class="docs-layout">
+  <nav class="docs-nav" aria-label="Guides">
+    <p class="docs-home"><a href="{% url 'dashboard:docs' %}">All guides</a></p>
+    {% for heading, guides in sections %}
+    <h2>{{ heading }}</h2>
+    <ul>
+      {% for item in guides %}
+      <li><a href="{% url 'dashboard:docs_page' item.slug %}"{% if item.slug == guide.slug %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+  </nav>
+  <article class="doc">
+    <h1>{{ guide.title }}</h1>
+    <p class="lede">{{ guide.summary }}</p>
+    {% include guide_template %}
+  </article>
+</div>
+{% endblock %}

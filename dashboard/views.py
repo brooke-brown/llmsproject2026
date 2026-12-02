@@ -3,7 +3,7 @@ from django.contrib import messages
 from django.db.models import Count
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import PasswordChangeView, RedirectURLMixin
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -21,6 +21,7 @@ from peereval.models import PeerRating
 from peereval.questions import QUESTIONS
 from summaries.models import Summary
 
+from . import docs as docs_guides
 from . import services
 from .models import FlagDispute
 
@@ -45,6 +46,26 @@ def home(request):
 def menu(request):
     # The links come from the navigation context processor, as they do for the panel.
     return render(request, "dashboard/menu.html")
+
+
+@login_required
+@require_GET
+def docs(request, slug=None):
+    """The documentation index, or one guide. Every logged-in user can read every guide."""
+    if slug is None:
+        return render(request, "dashboard/docs_index.html", {"sections": docs_guides.SECTIONS})
+    guide = docs_guides.GUIDES.get(slug)
+    if guide is None:
+        raise Http404("No such guide.")
+    return render(
+        request,
+        "dashboard/docs_page.html",
+        {
+            "guide": guide,
+            "guide_template": f"dashboard/docs/{slug}.html",
+            "sections": docs_guides.SECTIONS,
+        },
+    )
 
 
 @login_required

@@ -1,0 +1,30 @@
+<p>Only instructors can set up projects and sprints.</p>
+
+<h2>Create a project</h2>
+<ol>
+  <li>On the course's overview, choose <strong class="ui">New project</strong> (or <strong class="ui">Create the first project</strong> in a new course).</li>
+  <li>Enter a <strong class="ui">Project name</strong> and choose <strong class="ui">Create project</strong>.</li>
+</ol>
+<p>You land on the project's edit page, which has panels for <strong class="ui">Sprints</strong>, <strong class="ui">Teams</strong> and <strong class="ui">Peer evaluations</strong>. To come back to it later, choose <strong class="ui">Edit project</strong> next to the project on the course overview.</p>
+
+<h2>Add a sprint</h2>
+<p>Reports are per sprint, so a project needs at least one sprint before anything can be generated.</p>
+<ol>
+  <li>On the project's edit page, under <strong class="ui">Sprints</strong>, choose <strong class="ui">New sprint</strong>.</li>
+  <li>Enter a <strong class="ui">Sprint name</strong>, a <strong class="ui">Start date</strong> and an <strong class="ui">End date</strong>. Both dates are inclusive.</li>
+  <li>Choose <strong class="ui">Create sprint</strong>. You land on the sprint's page, ready to <a href="{% url 'dashboard:docs_page' 'add-requirements' %}">add its requirements</a>.</li>
+</ol>
+<p>A new sprint's dates default to 7 days: from today for the first sprint, or from the latest sprint's last day after that.</p>
+<p class="tip">A sprint can start on the day the previous one ends, but two sprints can't start on the same day, and they can't otherwise overlap.</p>
+
+<h2>Change or delete a sprint</h2>
+<ul>
+  <li>Open the sprint from the project's edit page and choose <strong class="ui">Edit sprint</strong> to rename it or change its dates.</li>
+  <li>Once a sprint has summaries, its dates are locked, because they'd no longer match what the summaries cover. You can still rename it.</li>
+  <li><strong class="ui">Delete sprint</strong> permanently deletes its requirements, summaries and flags.</li>
+</ul>
+
+<h2>Rename or delete a project</h2>
+<p>On the project's edit page, choose <strong class="ui">edit</strong> next to its name to rename it. <strong class="ui">Delete project</strong> is at the bottom of the page.</p>
+
+<p class="next">Next: <a href="{% url 'dashboard:docs_page' 'add-requirements' %}">Add requirements to a sprint</a>, then <a href="{% url 'dashboard:docs_page' 'create-a-team' %}">create teams</a>.</p>
