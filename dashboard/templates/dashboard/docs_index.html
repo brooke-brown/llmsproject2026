@@ -1,0 +1,27 @@
+{% extends "dashboard/base.html" %}
+
+{% block title %}Documentation · STRIVE{% endblock %}
+
+{% block head_extra %}{% include "dashboard/_docs_style.html" %}{% endblock %}
+
+{% block crumb %}<span class="crumb">Documentation</span>{% endblock %}
+
+{% block content %}
+<div class="docs-index">
+  <div class="headrow"><h1>Documentation</h1></div>
+  <p class="keynote">How to use STRIVE, step by step. New here? Start with <a href="{% url 'dashboard:docs_page' 'getting-started' %}">Getting started</a>.</p>
+  {% for heading, guides in sections %}
+  <h2>{{ heading }}</h2>
+  <div class="cards">
+    {% for guide in guides %}
+    <a href="{% url 'dashboard:docs_page' guide.slug %}" class="card-link">
+      <article class="card">
+        <h3>{{ guide.title }}</h3>
+        <p>{{ guide.summary }}</p>
+      </article>
+    </a>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

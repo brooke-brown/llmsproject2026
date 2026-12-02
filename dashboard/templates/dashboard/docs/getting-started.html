@@ -1,0 +1,44 @@
+<h2>What STRIVE does</h2>
+<p>STRIVE reads a student team's GitHub activity (commits, pull requests, reviews and issues) and writes a short summary of what each student did in a sprint. Every claim in a summary links to the commit, pull request, review or issue it's based on, and STRIVE checks each claim against GitHub before anyone sees it. A claim it can't check is left out and counted as "couldn't be verified".</p>
+<p>From the summaries, STRIVE works out each student's share of the work tied to the sprint's requirements, and flags teams where that work is unevenly split, so instructors know which teams to look at.</p>
+
+<h2>Logging in</h2>
+<ol>
+  <li>Open STRIVE and enter your username and password. Students log in with their GitHub username.</li>
+  <li>If you were given a temporary password, STRIVE asks you to choose your own before anything else. See <a href="{% url 'dashboard:docs_page' 'change-your-password' %}">Change your password</a>.</li>
+</ol>
+<p class="tip">Too many failed attempts locks the login for a while. If you've forgotten your password, ask your instructor (or, if you've already chosen your own, a site admin) to reset it.</p>
+
+<h2>Where you land</h2>
+<ul>
+  <li><strong>Instructors and TAs</strong> land on their course's overview, or on <strong class="ui">Your courses</strong> if they're in more than one.</li>
+  <li><strong>Students</strong> land on <strong class="ui">Your projects</strong>, which shows their team, their teammates and anything they need to do.</li>
+</ul>
+
+<h2>The side menu</h2>
+<p>The <strong class="ui">Menu</strong> button at the top left of every page opens the side menu. What's in it depends on your role:</p>
+<ul>
+  <li><strong class="ui">Courses</strong>: every course you teach or assist in.</li>
+  <li><strong class="ui">My projects</strong>: your projects as a student.</li>
+  <li><strong class="ui">Add course</strong>: for instructors.</li>
+  <li><strong class="ui">Documentation</strong>: these guides.</li>
+  <li><strong class="ui">Change password</strong>, and <strong class="ui">Log out</strong> at the bottom.</li>
+</ul>
+
+<h2>How a course is organised</h2>
+<ul>
+  <li>A <strong>course</strong>, such as "CS 4501, Fall 2026", has instructors, TAs and students.</li>
+  <li>A course has one or more <strong>projects</strong>. A class that reshuffles teams per project has a project for each; a semester-long class has one.</li>
+  <li>A project has <strong>sprints</strong>, each with its own dates and numbered <strong>requirements</strong>. Reports are per sprint.</li>
+  <li>A project has <strong>teams</strong>. Each team has its students and one GitHub <strong>repo</strong>.</li>
+</ul>
+
+<h2>Setting up a course, start to finish</h2>
+<ol>
+  <li><a href="{% url 'dashboard:docs_page' 'add-a-course' %}">Add a course</a>.</li>
+  <li><a href="{% url 'dashboard:docs_page' 'set-up-a-project' %}">Set up a project and its sprints</a>.</li>
+  <li><a href="{% url 'dashboard:docs_page' 'add-requirements' %}">Add requirements to each sprint</a>.</li>
+  <li><a href="{% url 'dashboard:docs_page' 'create-a-team' %}">Create teams</a>, with their students and repos.</li>
+  <li><a href="{% url 'dashboard:docs_page' 'student-passwords' %}">Give students their passwords</a>.</li>
+  <li>Once a sprint has started, <a href="{% url 'dashboard:docs_page' 'generate-summaries' %}">generate summaries</a> and <a href="{% url 'dashboard:docs_page' 'read-reports' %}">read the reports</a>.</li>
+</ol>

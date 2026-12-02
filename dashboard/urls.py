@@ -9,6 +9,8 @@ urlpatterns = [
     path("student/", views.student_home, name="student_home"),
     # The side menu's links, for when JavaScript is off.
     path("menu/", views.menu, name="menu"),
+    path("docs/", views.docs, name="docs"),
+    path("docs/<slug:slug>/", views.docs, name="docs_page"),
     # Keyed on what a recomputed flag keeps, not Flag.pk, which changes on every run.
     path(
         "teams/<int:team_id>/flags/<slug:rule>/<int:sprint_id>/dispute/",
