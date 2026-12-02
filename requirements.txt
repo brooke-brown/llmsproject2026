@@ -3,5 +3,6 @@ coverage>=7,<8
 pydantic>=2.14,<3
 anthropic>=2.3,<3
 PyGithub>=2.10,<3
+cryptography>=46,<51
 requests>=2.32,<3
 pypdf>=6.21,<7

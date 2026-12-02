@@ -14,6 +14,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from contributions import services as contributions
 from contributions.models import Contribution
 from core import services as setup
+from core import tokens
 from core.forms import ChangePasswordForm, RequirementImportForm, SprintForm
 from core.models import Enrollment, Sprint
 from peereval import services as peereval_services
@@ -125,6 +126,7 @@ def course_overview(request, course_id):
             "generating_team_ids": services.generating_team_ids(course),
             "retry_team_ids": services.team_ids_to_retry(course),
             "can_set_up": services.is_course_instructor(request.user, course),
+            "has_github_token": services.has_github_token(course),
             # The overview's forms return here, keeping the sprints chosen in its menus.
             "next": request.get_full_path(),
         },
@@ -195,6 +197,7 @@ def team(request, team_id):
             ),
             "equal_share": round(100 / len(memberships)) if memberships else None,
             "can_set_up": services.is_course_instructor(request.user, team.project.course),
+            "has_github_token": services.has_github_token(team.project.course),
             "editing": request.GET.get("edit") == "1",
             "changing_repo_id": services.parse_id(request.GET.get("change_repo")),
             "editing_membership_id": services.parse_id(request.GET.get("edit_student")),
@@ -236,6 +239,7 @@ def _show_generation(request, generation):
 def generate_team_summaries(request, team_id):
     team = services.get_team_for_staff(request.user, team_id)
     try:
+        services.check_github_token(request.user, team.project.course)
         sprint = services.parse_sprint(team, request.POST.get("sprint"))
         generation = services.generate_team_sprint_summaries(team, sprint)
     except services.GenerationError as error:
@@ -299,6 +303,46 @@ def summary(request, summary_id):
             ),
         },
     )
+
+
+@login_required
+def course_github_token(request, course_id):
+    course = services.get_course_for_instructor(request.user, course_id)
+    saved = services.github_token_status(course)
+    return render(
+        request,
+        "dashboard/course_github_token.html",
+        {
+            "course": course,
+            "saved": saved,
+            "can_store_tokens": tokens.can_store_tokens(),
+            # Development only: the course has no token, so GITHUB_TOKEN is read instead.
+            "uses_server_token": not saved and services.has_github_token(course),
+        },
+    )
+
+
+@login_required
+@require_POST
+def course_github_token_set(request, course_id):
+    course = services.get_course_for_instructor(request.user, course_id)
+    try:
+        access = setup.set_course_github_token(course, request.POST.get("token", ""), request.user)
+    except setup.ProjectSetupError as error:
+        messages.error(request, str(error))
+    else:
+        add_message = messages.warning if access.unreadable or access.unchecked else messages.success
+        add_message(request, f"Saved the GitHub token for {access.login}. {access.summary}".strip())
+    return redirect("dashboard:course_github_token", course_id=course.id)
+
+
+@login_required
+@require_POST
+def course_github_token_remove(request, course_id):
+    course = services.get_course_for_instructor(request.user, course_id)
+    setup.remove_course_github_token(course)
+    messages.success(request, "Removed the GitHub token. Its repos can't be read until you save another.")
+    return redirect("dashboard:course_github_token", course_id=course.id)
 
 
 @login_required

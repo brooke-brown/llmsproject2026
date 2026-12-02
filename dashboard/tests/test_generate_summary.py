@@ -24,6 +24,7 @@ from ingest.models import Artifact
 from summaries import schemas
 from summaries.llm import LLMError
 from summaries.models import Claim, Summary
+from core.tests.github_token_helpers import uses_server_token
 
 from .sprint_helpers import sprint_for
 from .test_course_overview import enroll, make_user, overview_url, team_url
@@ -62,6 +63,7 @@ def page_messages(response):
     return " ".join(str(message) for message in response.context["messages"])
 
 
+@uses_server_token
 class TeamGenerationFixture(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -868,6 +870,7 @@ class GenerateFlagTests(TeamGenerationFixture):
         self.assertNotIn(RETRY_LABEL, self.get_overview())
 
 
+@uses_server_token
 class OneClickEndToEndTests(TestCase):
     """The real generate_sprint_summary, validator and flag rules. Only GitHub and the LLM are mocked."""
 

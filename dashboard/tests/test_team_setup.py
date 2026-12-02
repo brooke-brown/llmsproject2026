@@ -32,6 +32,7 @@ from ingest.models import Artifact
 from summaries import schemas
 from summaries.models import Claim, Summary
 from summaries.tests.week_shim import sprint_for_week
+from core.tests.github_token_helpers import uses_server_token
 
 from .sprint_helpers import sprint_for
 from .test_course_overview import enroll, make_user, overview_url, team_url
@@ -87,6 +88,7 @@ def github_error(status, message="GitHub's message"):
     return GithubException(status, {"message": message}, {})
 
 
+@uses_server_token
 class TeamSetupFixture(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -1306,6 +1308,7 @@ class MissingSetupTests(TeamSetupFixture):
         self.assertFalse(Summary.objects.filter(team=self.team).exists())
 
 
+@uses_server_token
 class EndToEndTests(TestCase):
     """The real generate_sprint_summary, validator and flag rules. Only GitHub and the LLM are mocked."""
 

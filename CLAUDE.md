@@ -25,7 +25,7 @@ Reading `directions/` is blocked in `.claude/settings.json`; leave it that way. 
 
 | App | Contents |
 |---|---|
-| `core/` | `User` (custom, has `github_login`), `FailedLogin` (the login limit: failed attempts per username and IP address), `Course`, `Enrollment`, `Project`, `Sprint`, `Team`, `TeamMembership`, `Repo`, `Requirement`, requirements PDF upload + extraction (pypdf) + LLM split, admin, seed command |
+| `core/` | `User` (custom, has `github_login`), `FailedLogin` (the login limit: failed attempts per username and IP address), `Course`, `CourseSettings` (the course's encrypted GitHub token, `core/tokens.py`), `Enrollment`, `Project`, `Sprint`, `Team`, `TeamMembership`, `Repo`, `Requirement`, requirements PDF upload + extraction (pypdf) + LLM split, admin, seed command |
 | `ingest/` | `Artifact` model, `ingest(repo, week_start, week_end)` (any range of days, despite the names), co-author parsing, unattributed commits |
 | `summaries/` | `Summary`, `Claim`, `ValidationRun`, LLM prompt, Pydantic claim schema, validator + retry |
 | `dashboard/` | Views, templates, `Flag` and `FlagDispute` models + flag rules, "Generate summaries" button |
@@ -57,6 +57,7 @@ Reports are per sprint only: T-21 (#125) removed the alpha's weekly reports, the
   - Issue: created date
 - **`Requirement` model** in `core/`: `sprint` (required), `number`, `text`, with numbers unique per sprint. A requirement reaches its project through `sprint.project`; there is no project-wide requirement.
 - **`Sprint` model** in `core/`: `project` (`related_name="sprints"`), `name`, `start_date`, `end_date`, both dates inclusive. `Sprint.covered_through(today)` returns the earlier of `today` and `end_date`.
+- **`CourseSettings`** in `core/` (US-59, #177): one per course (`related_name="settings"`), holding its GitHub token encrypted with Fernet (`STRIVE_ENCRYPTION_KEY`), `github_token_last4`, `github_token_login`, `github_token_set_by` and `github_token_set_at`. Read a course's token only through `core.tokens.course_token(course)` or `github_token_for(course)`; ingest finds it from `repo.team.project.course`. A course's repos are read with its own token only. `GITHUB_TOKEN` is a development fallback, used only when `STRIVE_ALLOW_SERVER_GITHUB_TOKEN` is on and the course has no token. Never log a token, show it after saving, or let a GitHub error reach a traceback (`from None`).
 - **`Repo.full_name`** in `core/` is `owner/repo`, required and unique per team. An artifact's ID must start with its repo's `full_name`. Only repo setup (US-1) reads `Repo.url` to fill this in; everything else uses `full_name`.
 - **Reviewers:** a review artifact's `author_login` is the reviewer. There is no separate reviewer field. `Artifact.review_state` holds GitHub's state for a review, such as `APPROVED`, and is empty for other types.
 - **Function signatures:**
@@ -70,6 +71,7 @@ What's on `main` today.
 
 ```
 Course                     e.g. "CS 3240, Fall 2026"
+ ├── CourseSettings      the course's GitHub token, encrypted; one per course
  ├── Enrollment            User ↔ Course, with role: instructor | ta | student
  └── Project
       ├── Sprint           name, start and end date; a project has zero or more
@@ -125,6 +127,8 @@ Each item is a GitHub issue. Read the issue before starting; it has the acceptan
 - Flags are computed per sprint, only once it has ended and every student has a complete summary. A running sprint shows shares but raises no flags or warnings. Built (US-41, #123): `compute_flags` recomputes every such sprint.
 - Built (US-46, #136): each project on the course overview has a sprint menu (`?sprint=<id>`, repeated once per project), defaulting to the latest sprint that has ended. Teams are labelled and ordered by that sprint's flags, then open disputes from any sprint (the tag names an earlier one), and each team link carries the sprint to the team page. The overview and team page share one sprint tag (`team_sprint_status`), and the course picker counts flags in the sprint the overview opens on.
 - Built (US-42, #124): the team page has a sprint menu (`?sprint=<id>`), defaulting to the latest sprint the team has a summary for. Its tag, flags, disputes, shares, pie and summary links are all for that sprint. Shares appear once every student has a summary for it, partial or not; a partial one is labelled "in progress, through <date>", and a missing one "Not generated".
+
+**Course GitHub token (US-59, #177):** built. Instructors save, replace and remove a token on the course's GitHub token page (`courses/<id>/github-token/`, linked from the course overview). Saving checks GitHub accepts it and lists the course's repos it can't read. With no token, repo setup and generation are refused, pointing instructors to the page and TAs to an instructor. The test suite's GitHub-using fixtures turn the fallback on explicitly.
 
 **Setup at scale:** CSV import of teams and students (#126, built: instructors upload on the project's edit page, preview, then confirm), and generating temporary passwords in bulk (#127, built: confirming on the project's edit page shows each password once, on a page with an Email link per student that opens the instructor's own email app, and a Download CSV link; nothing is stored or sent by STRIVE, and a one-time token stops a reload from generating new passwords).
 

@@ -16,6 +16,7 @@ from core.models import Course, Enrollment, Project, Repo, Requirement, Sprint, 
 from dashboard import services
 from summaries.llm import LLMError
 from summaries.models import Claim, Summary
+from core.tests.github_token_helpers import uses_server_token
 
 from .test_course_overview import enroll, make_user, overview_url, team_url
 from .test_generate_summary import generate_url, page_messages, retry_url, team_article
@@ -29,6 +30,7 @@ def at(month, day, hour=12):
     return datetime(2026, month, day, hour, 0, tzinfo=NY)
 
 
+@uses_server_token
 class SprintGenerationFixture(TestCase):
     @classmethod
     def setUpTestData(cls):
