@@ -473,6 +473,19 @@ def is_course_instructor(user, course):
     ).exists()
 
 
+def can_create_course(user):
+    """Instructors in any course and staff accounts can create courses. Anyone else needs a
+    site admin to make them an instructor first."""
+    return user.is_staff or Enrollment.objects.filter(
+        user=user, role=Enrollment.Role.INSTRUCTOR
+    ).exists()
+
+
+def check_can_create_course(user):
+    if not can_create_course(user):
+        raise PermissionDenied
+
+
 def check_course_instructor(user, course):
     """Raise PermissionDenied unless the user is an instructor in this course. Setting up a
     course is theirs alone, so this is stricter than check_course_staff."""

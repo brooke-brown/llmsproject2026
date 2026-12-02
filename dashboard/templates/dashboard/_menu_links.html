@@ -25,6 +25,9 @@
   {% endfor %}
 </ul>
 {% endif %}
+{% if nav_can_create_course %}
+<p class="menu-add"><a href="{% url 'dashboard:course_create' %}">Add course</a></p>
+{% endif %}
 {% if nav_student %}
 <p class="menu-heading"><a href="{% url 'dashboard:student_home' %}">My projects</a></p>
 {% endif %}

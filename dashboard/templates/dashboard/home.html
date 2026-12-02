@@ -1,6 +1,9 @@
 {% extends "dashboard/base.html" %}
 
 {% block content %}
+{% if nav_can_create_course %}
+<p class="page-actions"><a role="button" class="primary" href="{% url 'dashboard:course_create' %}">Add course</a></p>
+{% endif %}
 <h1 style="margin-bottom:18px">Your courses</h1>
 {% if courses or student_courses %}
 <div class="cards">
@@ -25,6 +28,6 @@
   {% endfor %}
 </div>
 {% else %}
-<p>You aren't an instructor or TA in any course yet. Ask the course's instructor to enroll you.</p>
+<p>You aren't an instructor or TA in any course yet. {% if nav_can_create_course %}Add one to get started.{% else %}Ask the course's instructor to enroll you.{% endif %}</p>
 {% endif %}
 {% endblock %}

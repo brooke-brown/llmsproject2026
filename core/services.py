@@ -165,6 +165,34 @@ def _import_split_requirements(existing, refusal: str, text: str, build) -> list
         raise RequirementImportError(refusal) from None
 
 
+def create_course(user: User, name: str) -> Course:
+    """Add a course with the user as its instructor, or raise ProjectSetupError saying why it
+    can't be. Who may create one is the caller's to check."""
+    # Courses don't belong to anything, so unlike projects and teams their names may repeat.
+    name = _clean_name(name, Course.objects.none(), "course", "")
+    with transaction.atomic():
+        course = Course.objects.create(name=name)
+        Enrollment.objects.create(user=user, course=course, role=Enrollment.Role.INSTRUCTOR)
+    return course
+
+
+def rename_course(course: Course, name: str) -> Course:
+    """Rename the course, or raise ProjectSetupError saying why it can't be."""
+    course.name = _clean_name(name, Course.objects.none(), "course", "")
+    course.save(update_fields=["name"])
+    return course
+
+
+def delete_course(course: Course) -> None:
+    """Delete a course and its enrollments, or raise ProjectSetupError if it has any projects.
+    People keep their accounts."""
+    if course.projects.exists():
+        raise ProjectSetupError(
+            f"{course.name} has projects. Delete its projects first, then the course."
+        )
+    course.delete()
+
+
 def create_project(course: Course, name: str) -> Project:
     """Add a project to the course, or raise ProjectSetupError saying why it can't be."""
     return Project.objects.create(course=course, name=_clean_project_name(course, name))
