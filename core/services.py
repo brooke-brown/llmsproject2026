@@ -25,7 +25,6 @@ from pypdf.errors import FileNotDecryptedError
 
 from core.models import (
     Course,
-    CourseSettings,
     Enrollment,
     Project,
     Repo,
@@ -35,8 +34,7 @@ from core.models import (
     TeamMembership,
     User,
 )
-from core import tokens
-from ingest.services import IngestError, course_token, github_client, ingest_error
+from ingest.services import IngestError, github_client, ingest_error
 from summaries.llm import LLMError, generate_structured
 from summaries.models import Claim, Summary
 
@@ -555,7 +553,7 @@ def add_repo(team: Team, url: str) -> Repo:
             f"{team.name} already has a repo, and a team can only have one. Change it instead."
         )
     form = _valid_repo_form(team, url)
-    _check_repo_is_readable(form.instance, team.project.course)
+    _check_repo_is_readable(form.instance)
     return _save_repo_form(form)
 
 
@@ -574,7 +572,7 @@ def change_repo(repo: Repo, url: str) -> Repo:
     form = _valid_repo_form(repo.team, url, instance=repo)
     if form.instance.full_name.lower() == stored.lower():
         raise ProjectSetupError(DUPLICATE_REPO_MESSAGE)
-    _check_repo_is_readable(form.instance, repo.team.project.course)
+    _check_repo_is_readable(form.instance)
     return _save_repo_form(form)
 
 
@@ -613,18 +611,14 @@ def _save_repo_form(form) -> Repo:
         raise ProjectSetupError(DUPLICATE_REPO_MESSAGE) from None
 
 
-def _check_repo_is_readable(repo: Repo, course: Course) -> None:
-    """Raise ProjectSetupError unless the course's GitHub token can read the repo's metadata.
+def _check_repo_is_readable(repo: Repo) -> None:
+    """Raise ProjectSetupError unless GITHUB_TOKEN can read the repo's metadata.
 
     The messages are written here or in ingest and never copied from GitHub, so they can't
     carry the token.
     """
     try:
-        token = course_token(course)
-    except IngestError:
-        raise ProjectSetupError(tokens.missing_token_message(for_instructor=True)) from None
-    try:
-        client = github_client(token)
+        client = github_client()
         client.get_repo(repo.full_name)
     except IngestError as error:
         raise ProjectSetupError(str(error)) from None
@@ -632,12 +626,12 @@ def _check_repo_is_readable(repo: Repo, course: Course) -> None:
         raise ProjectSetupError(CANT_REACH_GITHUB) from None
     except GithubException as error:
         if error.status in (403, 404) and not isinstance(error, RateLimitExceededException):
-            raise ProjectSetupError(_needs_access_message(client, repo, token)) from None
-        raise ProjectSetupError(str(ingest_error(error, repo, token))) from None
+            raise ProjectSetupError(_needs_access_message(client, repo)) from None
+        raise ProjectSetupError(str(ingest_error(error, repo))) from None
 
 
-def _needs_access_message(client, repo: Repo, token: tokens.GitHubToken) -> str:
-    """Name the account behind the token, since the instructor's own access doesn't count.
+def _needs_access_message(client, repo: Repo) -> str:
+    """Name the account behind GITHUB_TOKEN, since the instructor's own access doesn't count.
 
     A fine-grained token also can't see a private repo outside its repository access, even
     when its account can, so the message says to check that too.
@@ -648,134 +642,15 @@ def _needs_access_message(client, repo: Repo, token: tokens.GitHubToken) -> str:
     try:
         login = client.get_user().login
     except (GithubException, requests.RequestException):
-        if token.from_course:
-            return (
-                f"The course's GitHub token can't read {repo.full_name}, so it wasn't added. "
-                "Check the URL, and give the token's account access to this repo."
-            )
         return (
             f"STRIVE's GitHub account can't read {repo.full_name}, so it wasn't added. "
             "Check the URL, and give the account behind GITHUB_TOKEN access to this repo. "
             f"{fine_grained}"
         )
-    if token.from_course:
-        return (
-            f"The course's GitHub token belongs to {login}, which can't read {repo.full_name}, "
-            f"so it wasn't added. Check the URL, and give {login} access to this repo."
-        )
     return (
         f"STRIVE reads GitHub as {login}, which can't read {repo.full_name}, so it wasn't added. "
         f"Check the URL. Add {login} to this repo: your own access doesn't count. {fine_grained}"
     )
-
-
-# --- A course's GitHub token (US-59, #177) ---
-
-
-@dataclass
-class TokenAccess:
-    """Which of the course's repos a newly saved token can read, by full_name."""
-
-    login: str
-    readable: list[str] = field(default_factory=list)
-    unreadable: list[str] = field(default_factory=list)
-    # Not checked, because GitHub was unreachable or rate-limited partway through.
-    unchecked: list[str] = field(default_factory=list)
-
-    @property
-    def summary(self) -> str:
-        """Such as "Can read 11 of 12 repos. Can't read: acme/team-7", or "" with no repos."""
-        total = len(self.readable) + len(self.unreadable) + len(self.unchecked)
-        if not total:
-            return ""
-        noun = "repo" if total == 1 else "repos"
-        parts = [f"Can read {len(self.readable)} of {total} {noun}."]
-        if self.unreadable:
-            parts.append(f"Can't read: {', '.join(self.unreadable)}.")
-        if self.unchecked:
-            parts.append(f"Couldn't check, so try saving again later: {', '.join(self.unchecked)}.")
-        return " ".join(parts)
-
-
-def course_repo_names(course: Course) -> list[str]:
-    """Every repo's full_name in the course, across its projects, without repeats."""
-    names = Repo.objects.filter(team__project__course=course).values_list("full_name", flat=True)
-    return sorted(set(names), key=str.casefold)
-
-
-def set_course_github_token(course: Course, token: str, user: User) -> TokenAccess:
-    """Check GitHub accepts the token, save it encrypted for the course, and return which of
-    the course's repos it can read. It's saved even if it can't read some of them, so the
-    instructor can fix access on GitHub afterwards.
-
-    Raises ProjectSetupError, with nothing saved, if it's blank, GitHub rejects it or GitHub
-    can't be asked. No message or traceback holds the token.
-    """
-    token = token.strip()
-    if not token:
-        raise ProjectSetupError("Paste a GitHub token to save.")
-    if not tokens.can_store_tokens():
-        raise ProjectSetupError(tokens.NO_ENCRYPTION_KEY)
-    client = github_client(tokens.GitHubToken(token, from_course=True))
-    try:
-        login = client.get_user().login
-    except RateLimitExceededException:
-        raise ProjectSetupError(
-            "GitHub's rate limit was reached, so the token wasn't checked or saved. Try again later."
-        ) from None
-    except requests.RequestException:
-        raise ProjectSetupError(
-            "STRIVE couldn't reach GitHub to check the token, so it wasn't saved. Try again."
-        ) from None
-    except GithubException as error:
-        if error.status in (401, 403):
-            raise ProjectSetupError(
-                "GitHub didn't accept this token, so it wasn't saved. Check that you copied all "
-                "of it, and that it hasn't expired or been revoked."
-            ) from None
-        raise ProjectSetupError(
-            f"GitHub returned an error (status {error.status}) while checking the token, so it "
-            "wasn't saved. Try again later."
-        ) from None
-
-    access = TokenAccess(login=login)
-    _check_course_repos(client, course, access)
-    CourseSettings.objects.update_or_create(
-        course=course,
-        defaults={
-            "github_token_encrypted": tokens.encrypt(token),
-            "github_token_last4": token[-4:],
-            "github_token_login": login or "",
-            "github_token_set_by": user,
-            "github_token_set_at": timezone.now(),
-        },
-    )
-    return access
-
-
-def _check_course_repos(client, course: Course, access: TokenAccess) -> None:
-    names = course_repo_names(course)
-    for index, full_name in enumerate(names):
-        try:
-            client.get_repo(full_name)
-        except RateLimitExceededException:
-            access.unchecked.extend(names[index:])
-            return
-        except requests.RequestException:
-            access.unchecked.extend(names[index:])
-            return
-        except GithubException as error:
-            if error.status in (403, 404):
-                access.unreadable.append(full_name)
-            else:
-                access.unchecked.append(full_name)
-        else:
-            access.readable.append(full_name)
-
-
-def remove_course_github_token(course: Course) -> None:
-    """Forget the course's token. Its repos can't be read again until one is saved."""
-    CourseSettings.objects.filter(course=course).delete()
 
 
 def _create_student(github_login: str, first_name: str, last_name: str, email: str) -> User:
@@ -1140,7 +1015,7 @@ def plan_team_import(project: Project, text: str, checked_repos: frozenset | set
         if team is not None:
             team.students.append(student)
 
-    unreadable = _unreadable_repos(repo_rows, checked_repos, project.course)
+    unreadable = _unreadable_repos(repo_rows, checked_repos)
     _mark_unreadable_repos(teams.values(), students_by_row, unreadable)
     errors.extend(unreadable.values())
     errors.sort(key=lambda error: error.row)
@@ -1333,7 +1208,7 @@ def _existing_account_notes(user: User, student: PlannedStudent) -> list[str]:
     return notes
 
 
-def _unreadable_repos(repo_rows, checked_repos, course: Course) -> dict[str, RowError]:
+def _unreadable_repos(repo_rows, checked_repos) -> dict[str, RowError]:
     """One GitHub check per distinct new repo not already checked, as a RowError on the first
     row that names it. Keyed by the repo's casefolded full name."""
     errors = {}
@@ -1341,7 +1216,7 @@ def _unreadable_repos(repo_rows, checked_repos, course: Course) -> dict[str, Row
         if key in checked_repos:
             continue
         try:
-            _check_repo_is_readable(Repo(full_name=full_name), course)
+            _check_repo_is_readable(Repo(full_name=full_name))
         except ProjectSetupError as error:
             errors[key] = RowError(row, str(error))
     return errors

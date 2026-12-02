@@ -37,21 +37,6 @@ urlpatterns = [
     ),
     path("summaries/<int:summary_id>/", views.summary, name="summary"),
     path("disputes/<int:dispute_id>/decide/", views.dispute_decide, name="dispute_decide"),
-    path(
-        "courses/<int:course_id>/github-token/",
-        views.course_github_token,
-        name="course_github_token",
-    ),
-    path(
-        "courses/<int:course_id>/github-token/set/",
-        views.course_github_token_set,
-        name="course_github_token_set",
-    ),
-    path(
-        "courses/<int:course_id>/github-token/remove/",
-        views.course_github_token_remove,
-        name="course_github_token_remove",
-    ),
     path("courses/<int:course_id>/people/", views.course_people, name="course_people"),
     path("courses/<int:course_id>/people/add/", views.course_people_add, name="course_people_add"),
     path("enrollments/<int:enrollment_id>/role/", views.enrollment_role, name="enrollment_role"),

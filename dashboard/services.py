@@ -18,7 +18,6 @@ from django.utils.formats import date_format
 from contributions.models import Contribution, Corroboration
 from core.models import (
     Course,
-    CourseSettings,
     Enrollment,
     Project,
     Repo,
@@ -29,7 +28,6 @@ from core.models import (
     User,
 )
 from core import services as setup_services
-from core import tokens
 from ingest import services as ingest_services
 from ingest.models import Artifact
 from peereval.models import PeerEvaluation, PeerRating
@@ -1101,33 +1099,6 @@ def _add_summary_status(team):
 
 class GenerationError(Exception):
     """A summary couldn't be generated. The message is shown to the user as is."""
-
-
-# --- A course's GitHub token (US-59, #177) ---
-
-
-def has_github_token(course) -> bool:
-    """Whether STRIVE can read the course's repos: its own token, or GITHUB_TOKEN in development."""
-    return tokens.course_token(course) is not None
-
-
-def check_github_token(user, course) -> None:
-    """Raise GenerationError if the course has no GitHub token, pointing instructors to the
-    token page and telling TAs to ask an instructor."""
-    if not has_github_token(course):
-        raise GenerationError(
-            tokens.missing_token_message(for_instructor=is_course_instructor(user, course))
-        )
-
-
-def github_token_status(course):
-    """What the token page shows: the course's saved token details, or None."""
-    return (
-        CourseSettings.objects.select_related("github_token_set_by")
-        .filter(course=course)
-        .exclude(github_token_encrypted="")
-        .first()
-    )
 
 
 def reporting_today(now=None):

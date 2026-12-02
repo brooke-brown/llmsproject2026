@@ -27,7 +27,6 @@ from ingest.tests.test_student_artifacts import (
     make_project,
     make_team,
 )
-from core.tests.github_token_helpers import uses_server_token
 
 FULL_NAME = "sample-org/app"
 STUDENT = "sample-student"
@@ -134,7 +133,6 @@ class FakeGitHubRepo:
         )
 
 
-@uses_server_token
 class IngestTestCase(TestCase):
     def setUp(self):
         self.project = make_project()
