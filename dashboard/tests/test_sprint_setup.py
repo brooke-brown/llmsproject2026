@@ -371,7 +371,6 @@ class SprintAccessTests(SprintFixture):
         return [
             ("get", url("sprint_create", self.project.id)),
             ("post", url("sprint_create", self.project.id)),
-            ("get", url("sprint", sprint.id)),
             ("post", url("sprint_edit", sprint.id)),
             ("post", url("sprint_delete", sprint.id)),
             ("post", url("sprint_requirements_import", sprint.id)),
@@ -382,6 +381,8 @@ class SprintAccessTests(SprintFixture):
         ]
 
     def test_tas_students_and_others_get_a_403_and_nothing_changes(self):
+        """TAs can read the sprint page (US-50, see test_sprint_requirements_toggle), but change
+        nothing on it."""
         ta = make_user("sample-ta")
         enroll(ta, self.course, Role.TA)
         student = make_user("sample-student")

@@ -36,7 +36,7 @@ from summaries.llm import LLMError
 from summaries.models import Claim, Summary
 
 from . import flags
-from .models import Flag, FlagDispute, GenerationRun
+from .models import FailedSummaries, Flag, FlagDispute, GenerationRun
 
 STAFF_ROLES = [Enrollment.Role.INSTRUCTOR, Enrollment.Role.TA]
 # How long a run may hold its team: the GitHub pull, plus up to 3 LLM calls of 2 minutes each
@@ -44,7 +44,6 @@ STAFF_ROLES = [Enrollment.Role.INSTRUCTOR, Enrollment.Role.TA]
 RUN_MINUTES_FOR_PULL = 10
 RUN_MINUTES_PER_STUDENT = 6
 RESULTS_SESSION_KEY = "run_results"
-RETRY_SESSION_KEY = "failed_summaries"  # {team ID: {"sprint_id": ..., "student_ids": [...]}}
 
 
 def _withdrawn():
@@ -94,6 +93,27 @@ def team_severity(team):
     """"flag" or "warning", the worst active flag in the team's latest flaggable sprint, or
     None. Only that sprint labels a team, so an earlier sprint's flags don't."""
     return sprint_severity(team, flags.latest_flaggable_sprint(team))
+
+
+def flagged_students(team, sprint):
+    """The IDs of the team's students with a raised flag in the sprint: active flags (so not
+    withdrawn after a dispute) of "flag" severity, never warnings or flags about the whole
+    team. An empty set if `sprint` is None."""
+    if sprint is None:
+        return set()
+    return set(
+        active_flags()
+        .filter(team=team, sprint=sprint, severity=Flag.Severity.FLAG, user__isnull=False)
+        .values_list("user_id", flat=True)
+    )
+
+
+def latest_ended_sprint(project, now=None):
+    """The project's sprint that ended most recently, or None if none has ended. Uses
+    prefetched sprints when there are some."""
+    today = reporting_today(now)
+    ended = [sprint for sprint in project.sprints.all() if sprint.end_date < today]
+    return max(ended, key=lambda sprint: (sprint.end_date, sprint.start_date), default=None)
 
 
 def flags_in_display_order():
@@ -366,9 +386,13 @@ def student_home_courses(user):
     """What the student home shows: the courses the user is a student in that have a team
     they're on, by name. Each course has `memberships`, the user's own, by project name.
 
-    Each membership has `teammates`, the rest of its team by name, and `my_flags`: the flags
-    and warnings about this user on that team, newest first, each with `is_withdrawn` and its
-    `dispute` (or None). Flags about teammates or the whole team are never included. It also
+    Each membership has `teammates`, the rest of its team by name, each with `flagged_in`: the
+    project's latest ended sprint if they have a raised flag in it (see flagged_students), or
+    else None. Nothing else about a teammate's flags is included (US-51).
+
+    It also has `my_flags`: the flags and warnings about this user on that team, newest first,
+    each with `is_withdrawn` and its `dispute` (or None). Flags about teammates or the whole
+    team are never in `my_flags`. It also
     has `unraised_disputes`: the user's disputes on that team whose flag is no longer raised,
     newest first, so a student can still read a dispute and its decision, and
     `open_evaluation`: its project's open peer evaluation, or None.
@@ -381,6 +405,7 @@ def student_home_courses(user):
         .select_related("team__project__course")
         .prefetch_related(
             Prefetch("team__memberships", queryset=_members_by_name(), to_attr="all_memberships"),
+            "team__project__sprints",
         )
         .order_by("team__project__course__name", "team__project__name", "team__name")
     )
@@ -411,6 +436,10 @@ def student_home_courses(user):
     for membership in memberships:
         membership.open_evaluation = open_evaluations.get(membership.team.project_id)
         membership.teammates = teammates(membership.team, user)
+        sprint = latest_ended_sprint(membership.team.project)
+        flagged = flagged_students(membership.team, sprint)
+        for teammate in membership.teammates:
+            teammate.flagged_in = sprint if teammate.id in flagged else None
         membership.my_flags = flags_by_team.get(membership.team_id, [])
         for flag in membership.my_flags:
             flag.dispute = disputes.pop((flag.team_id, flag.rule, flag.sprint_id), None)
@@ -465,6 +494,13 @@ def get_project_for_instructor(user, project_id):
 def get_sprint_for_instructor(user, sprint_id):
     sprint = get_object_or_404(Sprint.objects.select_related("project__course"), pk=sprint_id)
     check_course_instructor(user, sprint.project.course)
+    return sprint
+
+
+def get_sprint_for_staff(user, sprint_id):
+    """The sprint, for an instructor or TA in its course. Only instructors may change it."""
+    sprint = get_object_or_404(Sprint.objects.select_related("project__course"), pk=sprint_id)
+    check_course_staff(user, sprint.project.course)
     return sprint
 
 
@@ -948,13 +984,14 @@ def _add_sprint_status(team, sprint, today):
 
 
 def course_projects_with_teams(course, chosen_sprint_ids=(), now=None):
-    """The course's projects, each with its requirements by number, its teams and their
-    students, and the sprint it shows.
+    """The course's projects, each with its sprints, its teams and their students, and the
+    sprint it shows.
 
     Each project has `started_sprints` (for generating, oldest first), `menu_sprints` (newest
     first), `overview_sprint` (see overview_sprint; IDs in `chosen_sprint_ids` pick it),
     `other_sprint_ids` (the sprints other projects were explicitly given in `chosen_sprint_ids`,
-    so its menu keeps those choices without pinning the others' defaults) and `has_sprints`.
+    so its menu keeps those choices without pinning the others' defaults), `all_sprints` (every
+    sprint, oldest first, for links to their pages) and `has_sprints`.
 
     Each project's `ranked_teams` has teams flagged in its overview sprint first, then warned
     teams, then teams with an open dispute in any sprint, then the rest, each group sorted by
@@ -984,7 +1021,6 @@ def course_projects_with_teams(course, chosen_sprint_ids=(), now=None):
     projects = list(
         course.projects.order_by("id").prefetch_related(
             "sprints",
-            Prefetch("sprints__requirements", queryset=Requirement.objects.order_by("number")),
             Prefetch("teams", queryset=teams),
         )
     )
@@ -995,7 +1031,8 @@ def course_projects_with_teams(course, chosen_sprint_ids=(), now=None):
         for sprint in project.started_sprints:
             sprint.label = sprint_label(sprint)
             sprint.is_running = sprint.end_date >= today
-        project.has_sprints = bool(project.sprints.all())
+        project.all_sprints = sorted(project.sprints.all(), key=lambda sprint: sprint.start_date)
+        project.has_sprints = bool(project.all_sprints)
         project.default_sprint = default_sprint(project, now)
         project.overview_sprint = overview_sprint(project.menu_sprints, chosen_sprint_ids, now)
         for team in project.teams.all():
@@ -1138,25 +1175,45 @@ def _team_students(team, only_ids=None):
 
 
 def _ingest_team_range(team, first_day, last_day):
-    """Ingest each of the team's repos for first_day through last_day, or raise GenerationError
-    naming the repo. It's all-or-nothing, so a failure on one repo leaves the others as they were."""
-    with transaction.atomic():
-        for repo in team_repos(team):
-            try:
-                ingest_services.ingest(repo, first_day, last_day)
-            except ingest_services.IngestError as error:
-                # IngestError messages are written for users and never hold the token.
-                raise GenerationError(
-                    f"Couldn't pull GitHub activity for {repo.full_name}: {error} "
-                    "No summaries were generated."
-                ) from None
-            except Exception:
-                # Anything else is unexpected. Its error isn't shown, so nothing from the
-                # repo reaches the page.
-                raise GenerationError(
-                    f"Couldn't pull GitHub activity for {repo.full_name}. "
-                    "No summaries were generated."
-                ) from None
+    """Ingest each of the team's repos for first_day through last_day, or raise GenerationError.
+
+    Every repo is fetched from GitHub first, with no transaction open, so other users can
+    write while GitHub answers. Then all of them are saved in one short transaction, so it's
+    all-or-nothing: a failure on one repo leaves the others as they were.
+    """
+    fetched = []
+    for repo in team_repos(team):
+        try:
+            fetched.append(ingest_services.fetch(repo, first_day, last_day))
+        except ingest_services.IngestError as error:
+            # IngestError messages are written for users and never hold the token.
+            raise GenerationError(
+                f"Couldn't pull GitHub activity for {repo.full_name}: {error} "
+                "No summaries were generated."
+            ) from None
+        except Exception:
+            # Anything else is unexpected. Its error isn't shown, so nothing from the
+            # repo reaches the page.
+            raise GenerationError(
+                f"Couldn't pull GitHub activity for {repo.full_name}. "
+                "No summaries were generated."
+            ) from None
+    try:
+        with transaction.atomic():
+            for activity in fetched:
+                ingest_services.save(activity)
+    except OperationalError as error:
+        if "locked" not in str(error):
+            raise GenerationError(SAVE_FAILED_MESSAGE) from None
+        raise GenerationError(
+            "Another run is saving to the database right now, so nothing was generated. "
+            "Please try again in a minute."
+        ) from None
+    except Exception:
+        raise GenerationError(SAVE_FAILED_MESSAGE) from None
+
+
+SAVE_FAILED_MESSAGE = "Couldn't save the team's GitHub activity. No summaries were generated."
 
 
 def _record_progress(team, student, failure):
@@ -1202,7 +1259,9 @@ def _write_sprint_summaries(team, students, sprint):
     if not failures:
         flags.compute_flags(team)
     covered = sprint.covered_through(reporting_today())
-    return TeamGeneration(team, sprint, len(students), failures, covered)
+    generation = TeamGeneration(team, sprint, len(students), failures, covered)
+    remember_retry(generation)
+    return generation
 
 
 def generating_team_ids(course):
@@ -1267,15 +1326,15 @@ def _finish_run(run):
 
 
 def save_run_result(session, generation):
-    """Keep what the overview needs to report on a finished run: its message and who to retry.
+    """Keep the message the overview shows for a finished run.
 
     It's in the session, not a message on the response, because the browser may have left by
-    now. A run outlasts other requests, so its copy of the session is out of date. Holding the
-    database's lock while rereading and saving means nothing saved meanwhile is overwritten.
+    now. Who to retry is saved in the database instead (remember_retry), so it outlives the
+    session. A run outlasts other requests, so its copy of the session is out of date. Holding
+    the database's lock while rereading and saving means nothing saved meanwhile is overwritten.
     """
     with transaction.atomic():
         _reread(session)
-        remember_retry(session, generation)
         results = session.setdefault(RESULTS_SESSION_KEY, [])
         results.append({"succeeded": generation.succeeded, "message": generation.message})
         session.save()
@@ -1316,51 +1375,41 @@ def generate_team_sprint_summaries(team, sprint):
         return _write_sprint_summaries(team, students, sprint)
 
 
-def retry_failed_summaries(team, session):
-    """Write summaries again for only the students whose summaries failed, or return None
-    if the session has nothing to retry for this team.
+def retry_failed_summaries(team):
+    """Write summaries again for only the students whose summaries failed, or return None if
+    nothing is saved to retry for this team.
 
     Ingest doesn't run again, so every student's summary for the sprint uses the same GitHub
-    data. Anyone who has left the team since is skipped. A retry remembered by the weekly
-    flow, with no sprint, has nothing to retry, so it's cleared.
+    data. Anyone who has left the team since is skipped. Which students failed is read from
+    the database (see FailedSummaries), so any instructor or TA of the course can retry it.
     """
-    retries = session.get(RETRY_SESSION_KEY, {})
-    retry = retries.get(str(team.id))
-    if retry is None:
+    saved = FailedSummaries.objects.filter(team=team).select_related("sprint").first()
+    if saved is None:
         return None
-    if "sprint_id" not in retry:
-        retries.pop(str(team.id))
-        session[RETRY_SESSION_KEY] = retries
-        return None
-    students = _team_students(team, only_ids=retry["student_ids"])
-    sprint = Sprint.objects.filter(pk=retry["sprint_id"], project_id=team.project_id).first()
-    if sprint is None:
-        raise GenerationError("That sprint no longer exists, so nothing was retried.")
+    students = _team_students(team, only_ids=saved.student_ids)
     with _team_run(team, len(students)):
-        return _write_sprint_summaries(team, students, sprint)
+        return _write_sprint_summaries(team, students, saved.sprint)
 
 
-def remember_retry(session, generation):
-    """Keep this team's failed students in the session, replacing any it had, or clear them
-    if none failed."""
-    retries = session.get(RETRY_SESSION_KEY, {})
-    key = str(generation.team.id)
+def remember_retry(generation):
+    """Save this team's failed students, replacing any saved before, or clear them if none failed."""
     if generation.failures:
-        # Retried for the same sprint.
-        retries[key] = {
-            "sprint_id": generation.sprint.id,
-            "student_ids": [failure.student.id for failure in generation.failures],
-        }
+        FailedSummaries.objects.update_or_create(
+            team=generation.team,
+            defaults={
+                "sprint": generation.sprint,
+                "student_ids": [failure.student.id for failure in generation.failures],
+            },
+        )
     else:
-        retries.pop(key, None)
-    session[RETRY_SESSION_KEY] = retries
+        FailedSummaries.objects.filter(team=generation.team).delete()
 
 
-def team_ids_to_retry(session):
-    """The IDs of the teams with failed summaries to retry in this session. A retry remembered
-    by the weekly flow can't run, so it doesn't count."""
-    retries = session.get(RETRY_SESSION_KEY, {})
-    return {int(team_id) for team_id, retry in retries.items() if "sprint_id" in retry}
+def team_ids_to_retry(course):
+    """The IDs of the course's teams with failed summaries to retry."""
+    return set(
+        FailedSummaries.objects.filter(team__project__course=course).values_list("team_id", flat=True)
+    )
 
 
 GENERATE_TOKENS_KEY = "password_generate_tokens"  # {project ID: [one-time tokens]}

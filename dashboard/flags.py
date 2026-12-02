@@ -74,16 +74,24 @@ def sprint_shares(team, sprint):
     """Each student's weighted share of the team's requirement-tied work in the sprint, as
     {user ID: Fraction}, or None if there's no such work to compare.
 
-    A student's score is the sum of their verified, requirement-tied claims in their summary
-    for the sprint, weighted by significance.
+    A student's score counts each artifact they cite in verified, requirement-tied claims in
+    their summary for the sprint once, at the highest significance any of those claims gives
+    it. So how the LLM splits the work into claims doesn't change a share (T-24, #163).
     """
-    scores = {user_id: 0 for user_id in _student_ids(team)}
+    students = _student_ids(team)
+    # {user ID: {artifact ID: weight}}
+    weights = {user_id: {} for user_id in students}
     claims = Claim.objects.filter(
         summary__team=team, summary__sprint=sprint, status=Claim.Status.VERIFIED
-    ).values_list("summary__user_id", "significance", "requirement_ids")
-    for user_id, significance, requirement_ids in claims:
-        if requirement_ids and user_id in scores:
-            scores[user_id] += SIGNIFICANCE_WEIGHTS[significance]
+    ).values_list("summary__user_id", "significance", "requirement_ids", "artifact_ids")
+    for user_id, significance, requirement_ids, artifact_ids in claims:
+        if not requirement_ids or user_id not in weights:
+            continue
+        weight = SIGNIFICANCE_WEIGHTS[significance]
+        cited = weights[user_id]
+        for artifact_id in artifact_ids:
+            cited[artifact_id] = max(cited.get(artifact_id, 0), weight)
+    scores = {user_id: sum(cited.values()) for user_id, cited in weights.items()}
     total = sum(scores.values())
     if total == 0:
         return None

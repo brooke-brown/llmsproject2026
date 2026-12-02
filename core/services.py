@@ -285,6 +285,7 @@ def set_temporary_password(student: User, password: str) -> None:
     Whitespace around it is dropped, since a pasted space or newline would stop the student
     logging in with the password they were told."""
     _refuse_unless_student_only(student)
+    _refuse_if_they_chose_their_own(student)
     password = password.strip()
     if not password:
         raise ProjectSetupError(
@@ -297,6 +298,21 @@ def set_temporary_password(student: User, password: str) -> None:
     student.set_password(password)
     student.must_change_password = True
     student.save(update_fields=["password", "must_change_password"])
+
+
+def _refuse_if_they_chose_their_own(student: User) -> None:
+    """Raise ProjectSetupError for a student who has logged in and chosen their own password,
+    so only they can change it. A student who hasn't logged in yet, or still has a temporary
+    password, can be given a new one. A site admin can still reset it in the Django admin,
+    which doesn't go through here.
+
+    The check reads the database, not the copy in hand, which may be from before they chose."""
+    student.refresh_from_db(fields=["password", "must_change_password", "last_login"])
+    if student.has_set_own_password:
+        raise ProjectSetupError(
+            f"{student.display_name} has set their own password, so it can't be replaced here. "
+            "If they forgot it, a site admin can reset it in the admin."
+        )
 
 
 def _set_password_as(instructor: User | None, student: User, password: str) -> None:
@@ -443,17 +459,25 @@ def _check_repo_is_readable(repo: Repo) -> None:
 
 
 def _needs_access_message(client, repo: Repo) -> str:
-    """Name the account behind GITHUB_TOKEN, since the instructor's own access doesn't count."""
+    """Name the account behind GITHUB_TOKEN, since the instructor's own access doesn't count.
+
+    A fine-grained token also can't see a private repo outside its repository access, even
+    when its account can, so the message says to check that too.
+    """
+    fine_grained = (
+        "If GITHUB_TOKEN is a fine-grained token, its repository access must include this repo."
+    )
     try:
         login = client.get_user().login
     except (GithubException, requests.RequestException):
         return (
             f"STRIVE's GitHub account can't read {repo.full_name}, so it wasn't added. "
-            "Check the URL, and give the account behind GITHUB_TOKEN access to this repo."
+            "Check the URL, and give the account behind GITHUB_TOKEN access to this repo. "
+            f"{fine_grained}"
         )
     return (
         f"STRIVE reads GitHub as {login}, which can't read {repo.full_name}, so it wasn't added. "
-        f"Check the URL. Add {login} to this repo: your own access doesn't count."
+        f"Check the URL. Add {login} to this repo: your own access doesn't count. {fine_grained}"
     )
 
 
