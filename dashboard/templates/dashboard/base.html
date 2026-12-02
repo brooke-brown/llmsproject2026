@@ -76,14 +76,50 @@
 
     /* Side menu (US-56): the button opens a panel from the left. Without JavaScript the
        panel stays hidden and the button is a link to the menu page. */
-    .menu-button { display: inline-flex; gap: 6px; align-items: center; color: var(--ink); font-weight: 600; }
-    .menu-button span[aria-hidden] { font-size: 18px; line-height: 1; }
+    /* "a." so it outranks Pico's a[role=button] { display: inline-block }, which the script's
+       role="button" would bring in, leaving the icon on the baseline above the label. */
+    a.menu-button { display: inline-flex; gap: 6px; align-items: center; color: var(--ink); font-weight: 600; }
+    /* The menu icon is STRIVE's bar-graph logo lying down: three horizontal lines while closed.
+       Opening the menu stands them up as the logo's three tall bars, in white, and grows its
+       short orange bar beside them, then a dot beneath each bar. Every line is the same 18×2px
+       bar, centred in the icon and placed by its transform, so the lines turn rather than morph.
+       Offsets are from the icon's centre; its bottom edge is +10px. */
+    .menu-icon { position: relative; display: inline-block; width: 22px; height: 20px; --logo-orange: #f08a4b; }
+    .menu-icon i { position: absolute; top: 50%; left: 50%; width: 18px; height: 2px; margin: -1px 0 0 -9px; border-radius: .7px; background: #fff; transition: transform .3s cubic-bezier(.4, 0, .2, 1), opacity .2s ease; }
+    .menu-icon i:nth-child(1) { transform: translate(0, -6px) rotate(0deg) scale(1, 1); }
+    .menu-icon i:nth-child(2) { transform: translate(0, 0) rotate(0deg) scale(1, 1); transition-delay: 30ms; }
+    .menu-icon i:nth-child(3) { transform: translate(0, 6px) rotate(0deg) scale(1, 1); transition-delay: 60ms; }
+    .menu-icon i:nth-child(4) { transform: translate(9px, 4.5px) rotate(0deg) scale(0, 1.5); opacity: 0; background: var(--logo-orange); }
+    /* The logo's dots: 3px circles along the bottom, one under each bar. */
+    .menu-icon i:nth-child(n+5) { width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; border-radius: 50%; opacity: 0; }
+    .menu-icon i:nth-child(5) { transform: translate(-9px, 8.5px) scale(0); }
+    .menu-icon i:nth-child(6) { transform: translate(-3px, 8.5px) scale(0); }
+    .menu-icon i:nth-child(7) { transform: translate(3px, 8.5px) scale(0); }
+    .menu-icon i:nth-child(8) { transform: translate(9px, 8.5px) scale(0); background: var(--logo-orange); }
+    /* Open: bars 3.5px wide standing on a shared line 1px above the dots, heights in the logo's
+       proportions; the orange bar is 3px tall. */
+    .menu-button[aria-expanded="true"] .menu-icon i:nth-child(1) { transform: translate(-9px, -2px) rotate(90deg) scale(.89, 1.75); }
+    .menu-button[aria-expanded="true"] .menu-icon i:nth-child(2) { transform: translate(-3px, -.8px) rotate(90deg) scale(.76, 1.75); }
+    .menu-button[aria-expanded="true"] .menu-icon i:nth-child(3) { transform: translate(3px, -1.45px) rotate(90deg) scale(.83, 1.75); }
+    .menu-button[aria-expanded="true"] .menu-icon i:nth-child(4) { transform: translate(9px, 4.5px) rotate(0deg) scale(.2, 1.5); opacity: 1; transition-delay: .2s; }
+    .menu-button[aria-expanded="true"] .menu-icon i:nth-child(n+5) { opacity: 1; transition-delay: .25s; }
+    .menu-button[aria-expanded="true"] .menu-icon i:nth-child(5) { transform: translate(-9px, 8.5px) scale(1); }
+    .menu-button[aria-expanded="true"] .menu-icon i:nth-child(6) { transform: translate(-3px, 8.5px) scale(1); }
+    .menu-button[aria-expanded="true"] .menu-icon i:nth-child(7) { transform: translate(3px, 8.5px) scale(1); }
+    .menu-button[aria-expanded="true"] .menu-icon i:nth-child(8) { transform: translate(9px, 8.5px) scale(1); }
     .side-menu { position: fixed; top: 0; bottom: 0; left: 0; z-index: 100; display: flex; flex-direction: column; width: min(280px, 88vw); overflow-y: auto; padding: 14px 16px 20px; background: var(--panel); border-right: 1px solid var(--line); box-shadow: 0 0 24px rgba(0, 0, 0, .5); font-size: 15px; transform: translateX(-100%); transition: transform .2s ease; }
     .side-menu[hidden] { display: none; }
     /* Opening the menu focuses the panel itself, so no link starts out ringed. */
     .side-menu:focus { outline: none; }
     .side-menu.open { transform: none; }
-    @media (prefers-reduced-motion: reduce) { .side-menu { transition: none; } }
+    /* Except on a phone, where the panel is most of the screen, the open menu pushes the page
+       right by its width instead of covering it, so the page and the menu icon stay in view. */
+    @media (min-width: 700px) {
+      body { transition: padding-left .2s ease; }
+      body:has(#menu-button[aria-expanded="true"]) { padding-left: 280px; }
+      .side-menu { box-shadow: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { body, .side-menu, .menu-icon i { transition: none; } }
     /* A small plain × in the panel's top-right corner. */
     .side-menu .menu-close, .side-menu .menu-close:is(:hover, :active, :focus) { --pico-background-color: transparent; --pico-border-color: transparent; --pico-box-shadow: none; align-self: flex-end; width: 28px; height: 28px; margin: 0 0 8px; padding: 0; border-radius: 6px; font-size: 20px; font-weight: 400; line-height: 1; }
     .side-menu .menu-close { --pico-color: var(--muted); }
@@ -398,7 +434,7 @@
   <header class="top">
     <div class="bar container">
       {% if user.is_authenticated and not nav_restricted %}
-      <a id="menu-button" class="menu-button" href="{% url 'dashboard:menu' %}" aria-controls="side-menu" aria-expanded="false"><span aria-hidden="true">☰</span> Menu</a>
+      <a id="menu-button" class="menu-button" href="{% url 'dashboard:menu' %}" aria-controls="side-menu" aria-expanded="false"><span class="menu-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span> Menu</a>
       {% endif %}
       {% if nav_restricted %}<span class="brand"><i></i>STRIVE</span>{% else %}<a class="brand" href="{% url 'dashboard:home' %}"><i></i>STRIVE</a>{% endif %}
       {% if not nav_restricted %}

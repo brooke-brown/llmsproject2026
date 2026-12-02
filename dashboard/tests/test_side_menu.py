@@ -81,7 +81,7 @@ class MenuButtonTests(SideMenuFixture):
             html = self.page(user, url)
             header = re.search(r'<header class="top">.*?</header>', html, re.S).group(0)
             button = self.button(header)
-            self.assertIn("☰", button, url)
+            self.assertIn('class="menu-icon"', button, url)
             self.assertIn("Menu", button, url)
             # It comes first in the bar, before the brand.
             self.assertLess(header.index('id="menu-button"'), header.index('class="brand"'), url)
@@ -103,6 +103,89 @@ class MenuButtonTests(SideMenuFixture):
         html = self.client.get(reverse("login")).content.decode()
         self.assertNotIn('id="menu-button"', html)
         self.assertNotIn('id="side-menu"', html)
+
+
+class MenuIconTests(SideMenuFixture):
+    """The icon is three horizontal lines while the menu is closed. Opening it stands the lines
+    up as the three tall bars of STRIVE's bar-graph logo, with the logo's short orange bar
+    beside them; closing it lays them back down. CSS drives it from aria-expanded."""
+
+    def rule(self, html, selector):
+        match = re.search(re.escape(selector) + r" \{[^}]*\}", html)
+        self.assertIsNotNone(match, f"no rule for {selector}")
+        return match.group(0)
+
+    def test_the_icon_has_three_lines_a_hidden_orange_bar_and_four_hidden_dots(self):
+        button = self.button(self.page(self.instructor))
+        icon = re.search(r'<span class="menu-icon" aria-hidden="true">(.*?)</span>', button, re.S)
+        self.assertIsNotNone(icon, "the icon isn't hidden from screen readers")
+        self.assertEqual(icon.group(1).count("<i></i>"), 8)
+
+    def test_open_every_bar_has_a_dot_beneath_it_like_the_logo(self):
+        html = self.page(self.instructor)
+        prefix = '.menu-button[aria-expanded="true"] .menu-icon'
+        self.assertIn("border-radius: 50%", self.rule(html, ".menu-icon i:nth-child(n+5)"))
+        self.assertIn("opacity: 0", self.rule(html, ".menu-icon i:nth-child(n+5)"))
+        self.assertIn("opacity: 1", self.rule(html, f"{prefix} i:nth-child(n+5)"))
+        # Each dot sits in its bar's column: the same x offset as the bar above it.
+        for bar, dot in ((1, 5), (2, 6), (3, 7), (4, 8)):
+            bar_x = re.search(r"translate\(([-\d.]+px)", self.rule(html, f"{prefix} i:nth-child({bar})")).group(1)
+            dot_x = re.search(r"translate\(([-\d.]+px)", self.rule(html, f".menu-icon i:nth-child({dot})")).group(1)
+            self.assertEqual(bar_x, dot_x, f"dot {dot} isn't under bar {bar}")
+        self.assertIn("background: var(--logo-orange)", self.rule(html, ".menu-icon i:nth-child(8)"))
+
+    def test_the_orange_bar_is_at_least_3px_tall(self):
+        # Every bar is a 2px line scaled into place, so scaleY × 2px is its height.
+        rule = self.rule(self.page(self.instructor), '.menu-button[aria-expanded="true"] .menu-icon i:nth-child(4)')
+        scale_y = float(re.search(r"scale\([\d.]+, ([\d.]+)\)", rule).group(1))
+        self.assertGreaterEqual(scale_y * 2, 3)
+
+    def test_closed_the_lines_are_horizontal_and_the_orange_bar_is_hidden(self):
+        html = self.page(self.instructor)
+        for n in (1, 2, 3):
+            self.assertIn("rotate(0deg)", self.rule(html, f".menu-icon i:nth-child({n})"))
+        self.assertIn("opacity: 0", self.rule(html, ".menu-icon i:nth-child(4)"))
+
+    def test_open_the_lines_stand_up_as_white_bars_beside_an_orange_one(self):
+        html = self.page(self.instructor)
+        prefix = '.menu-button[aria-expanded="true"] .menu-icon'
+        for n in (1, 2, 3):
+            self.assertIn("rotate(90deg)", self.rule(html, f"{prefix} i:nth-child({n})"))
+        self.assertIn("background: #fff", self.rule(html, ".menu-icon i"))
+        self.assertIn("opacity: 1", self.rule(html, f"{prefix} i:nth-child(4)"))
+        self.assertIn("background: var(--logo-orange)", self.rule(html, ".menu-icon i:nth-child(4)"))
+
+    def test_the_icon_is_centred_on_the_label(self):
+        # Pico's a[role=button] { display: inline-block } would otherwise win, leaving the icon
+        # on the text's baseline and above the letters.
+        rule = self.rule(self.page(self.instructor), "a.menu-button")
+        self.assertIn("display: inline-flex", rule)
+        self.assertIn("align-items: center", rule)
+
+    def test_the_animation_is_off_for_reduced_motion(self):
+        html = self.page(self.instructor)
+        self.assertIn(
+            "@media (prefers-reduced-motion: reduce) { body, .side-menu, .menu-icon i { transition: none; } }",
+            html,
+        )
+
+
+class PushLayoutTests(SideMenuFixture):
+    """Except on a phone, the open menu pushes the page right instead of covering it, so the
+    page and the menu button's animation stay in view."""
+
+    def test_on_wider_screens_the_open_menu_pushes_the_page_by_its_width(self):
+        html = self.page(self.instructor)
+        block = re.search(r"@media \(min-width: 700px\) \{(.*?)\n    \}", html, re.S)
+        self.assertIsNotNone(block, "no push layout for wider screens")
+        rules = block.group(1)
+        self.assertIn('body:has(#menu-button[aria-expanded="true"]) { padding-left: 280px; }', rules)
+        self.assertIn("transition: padding-left .2s ease", rules)
+
+    def test_the_panel_is_280px_wide_there_so_it_meets_the_page(self):
+        html = self.page(self.instructor)
+        rule = re.search(r"\.side-menu \{[^}]*\}", html).group(0)
+        self.assertIn("width: min(280px, 88vw)", rule)
 
 
 class OpenAndCloseTests(SideMenuFixture):
