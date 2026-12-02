@@ -76,7 +76,9 @@
 
     /* Side menu (US-56): the button opens a panel from the left. Without JavaScript the
        panel stays hidden and the button is a link to the menu page. */
-    .menu-button { display: inline-flex; gap: 6px; align-items: center; color: var(--ink); font-weight: 600; }
+    /* "a." so it outranks Pico's a[role=button] { display: inline-block }, which the script's
+       role="button" would bring in, leaving the icon on the baseline above the label. */
+    a.menu-button { display: inline-flex; gap: 6px; align-items: center; color: var(--ink); font-weight: 600; }
     /* The menu icon is STRIVE's bar-graph logo lying down: three horizontal lines while closed.
        Opening the menu stands them up as the logo's three tall bars, in white, and grows its
        short orange bar beside them. Every line is the same 18×2px bar, centred in the icon and
@@ -97,7 +99,14 @@
     /* Opening the menu focuses the panel itself, so no link starts out ringed. */
     .side-menu:focus { outline: none; }
     .side-menu.open { transform: none; }
-    @media (prefers-reduced-motion: reduce) { .side-menu, .menu-icon i { transition: none; } }
+    /* Except on a phone, where the panel is most of the screen, the open menu pushes the page
+       right by its width instead of covering it, so the page and the menu icon stay in view. */
+    @media (min-width: 700px) {
+      body { transition: padding-left .2s ease; }
+      body:has(#menu-button[aria-expanded="true"]) { padding-left: 280px; }
+      .side-menu { box-shadow: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { body, .side-menu, .menu-icon i { transition: none; } }
     /* A small plain × in the panel's top-right corner. */
     .side-menu .menu-close, .side-menu .menu-close:is(:hover, :active, :focus) { --pico-background-color: transparent; --pico-border-color: transparent; --pico-box-shadow: none; align-self: flex-end; width: 28px; height: 28px; margin: 0 0 8px; padding: 0; border-radius: 6px; font-size: 20px; font-weight: 400; line-height: 1; }
     .side-menu .menu-close { --pico-color: var(--muted); }
