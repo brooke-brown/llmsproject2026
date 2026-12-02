@@ -100,6 +100,18 @@ class PagesWithPasswordFieldsTests(TestCase):
         self.assertGreaterEqual(script.count("<svg"), 2)  # An eye, and a crossed-out eye.
         self.assertNotIn("<img", script)
 
+    def test_the_button_sits_at_the_right_of_the_field_whatever_the_page_styles_buttons(self):
+        """The login card makes its buttons full width (`article.form-card button`, specificity
+        0,1,2), which once stretched the eye over the whole field so clicks never reached it. The
+        toggle's own rules must outrank that, and pin the button's width and right edge."""
+        html = self.pages()[0][1]
+        match = re.search(r"\.pw-wrap > button\.pw-toggle \{(.*?)\}", html, re.S)
+        self.assertIsNotNone(match, "the toggle's rule isn't scoped as .pw-wrap > button.pw-toggle")
+        rule = match.group(1)
+        self.assertRegex(rule, r"\bwidth:\s*32px")
+        self.assertRegex(rule, r"\bright:\s*6px")
+        self.assertRegex(rule, r"\bleft:\s*auto")
+
     def test_the_server_renders_plain_password_fields_and_no_button(self):
         """Without JavaScript the fields are plain password fields and no button appears."""
         for name, html in self.pages():
