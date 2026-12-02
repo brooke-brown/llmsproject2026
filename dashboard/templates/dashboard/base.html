@@ -11,7 +11,7 @@
        through Pico's own variables, so form controls and tables follow along. */
     :root[data-theme="dark"] {
       --bg: #111418; --panel: #1a1f26; --panel2: #222832; --line: #303844;
-      --ink: #eef1f5; --muted: #a5afbc; --accent: #9db2ff; --accent-hover: #b9c7ff; --on-accent: #0e1320;
+      --ink: #eef1f5; --muted: #a5afbc; --accent: #f08a4b; --accent-hover: #f5a674; --on-accent: #1c1108;
       --flag: #ff9182; --flag-bg: #3c1f1d; --flag-line: #7d3a33;
       --warn: #f2c14e; --warn-bg: #3a2f14; --warn-line: #6b5720;
       --ok: #74d6a5; --ok-bg: #16322a; --none-bg: #2a303a;
@@ -84,7 +84,7 @@
        short orange bar beside them, then a dot beneath each bar. Every line is the same 18×2px
        bar, centred in the icon and placed by its transform, so the lines turn rather than morph.
        Offsets are from the icon's centre; its bottom edge is +10px. */
-    .menu-icon { position: relative; display: inline-block; width: 22px; height: 20px; --logo-orange: #f08a4b; }
+    .menu-icon { position: relative; display: inline-block; width: 22px; height: 20px; --logo-orange: var(--accent); }
     .menu-icon i { position: absolute; top: 50%; left: 50%; width: 18px; height: 2px; margin: -1px 0 0 -9px; border-radius: .7px; background: #fff; transition: transform .3s cubic-bezier(.4, 0, .2, 1), opacity .2s ease; }
     .menu-icon i:nth-child(1) { transform: translate(0, -6px) rotate(0deg) scale(1, 1); }
     .menu-icon i:nth-child(2) { transform: translate(0, 0) rotate(0deg) scale(1, 1); transition-delay: 30ms; }
