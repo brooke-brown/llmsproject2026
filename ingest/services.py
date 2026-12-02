@@ -14,6 +14,8 @@ from ingest.models import Artifact
 
 REPORTING_TIME_ZONE = ZoneInfo("America/New_York")
 MAX_DIFF_CHARS = 100_000
+# What a fine-grained GitHub token needs, all read-only. The README lists the same ones.
+TOKEN_PERMISSIONS = "Metadata, Contents, Pull requests and Issues"
 # GitHub's placeholder author for activity from a deleted account.
 DELETED_ACCOUNT_LOGIN = "ghost"
 # A review that's been started but not submitted.
@@ -157,20 +159,23 @@ def ingest_error(error: GithubException, repo: Repo, token: tokens.GitHubToken) 
     if isinstance(error, RateLimitExceededException) or error.status == 429:
         return RateLimitError("GitHub's rate limit was reached. Try again later.")
     if error.status == 401:
+        # The token itself was rejected, so no permission would fix it.
         return BadTokenError(
             f"GitHub didn't accept {token.name} for {repo.full_name}. "
             "Check that it's valid and hasn't expired, or replace it."
         )
     if error.status == 403:
+        # A fine-grained token missing a permission gets a 403 on the first request needing it.
         return BadTokenError(
-            f"GitHub refused {token.name} access to {repo.full_name}. "
-            "The token's account needs access to this repo, and a fine-grained token must "
-            "include it."
+            f"GitHub didn't accept {token.name} for {repo.full_name}. "
+            "Check that it's valid, that its account can read this repo, and that it has "
+            f"read-only access to {TOKEN_PERMISSIONS}."
         )
     if error.status == 404:
         return RepoNotFoundError(
-            f"GitHub couldn't find {repo.full_name}. Check the repo's name, and that the "
-            f"account behind {token.name} has access to it if it's private."
+            f"GitHub couldn't find {repo.full_name}. "
+            f"Check the repo's name, and that {token.name} can read it if it's private: its "
+            "account needs access, and a fine-grained token's repository access must include it."
         )
     return IngestError(f"GitHub returned an error (status {error.status}). Try again later.")
 

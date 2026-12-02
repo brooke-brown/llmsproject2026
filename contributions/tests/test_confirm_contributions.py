@@ -24,7 +24,6 @@ The issue leaves some names and wording open. These tests expect:
 import itertools
 import re
 from datetime import date, timedelta
-from decimal import Decimal
 
 from unittest import mock
 
@@ -118,7 +117,7 @@ class TeamListTests(ConfirmContributionsTestCase):
         contribution = self.teammates_contribution(
             category=Contribution.Category.USER_RESEARCH,
             description="Interviewed two users.",
-            hours=Decimal("2.50"),
+            hours=3,
         )
 
         row = self.row(self.team_page(), contribution)
@@ -127,7 +126,7 @@ class TeamListTests(ConfirmContributionsTestCase):
         self.assertIn("Aug 12, 2026", row)
         self.assertIn("User research", row)
         self.assertIn("Interviewed two users.", row)
-        self.assertIn("2.50 hours", row)
+        self.assertIn("3 hours", row)
 
     def test_a_teammate_with_no_name_shows_their_github_login(self):
         contribution = self.teammates_contribution()

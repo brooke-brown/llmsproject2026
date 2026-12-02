@@ -17,7 +17,7 @@ from core.models import Course, Enrollment, Project, Team, TeamMembership
 from dashboard.models import Flag, FlagDispute
 
 from .sprint_helpers import sprint_for
-from .test_course_overview import enroll, make_user
+from .test_course_overview import enroll, main_html, make_user
 
 Role = Enrollment.Role
 
@@ -288,8 +288,9 @@ class StudentHomeAccessTests(StudentHomeFixture):
         response = self.get_home()
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Project One")
-        self.assertNotContains(response, "CS 2100, Fall 2026")
-        self.assertNotContains(response, "Staffed Project")
+        # The side menu lists the course they staff; the page itself doesn't.
+        self.assertNotIn("CS 2100, Fall 2026", main_html(response))
+        self.assertNotIn("Staffed Project", main_html(response))
 
     def test_logged_out_visitors_are_sent_to_login(self):
         response = self.client.get(student_home_url())

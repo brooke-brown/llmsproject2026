@@ -17,7 +17,7 @@ from dashboard.models import Flag
 from summaries.models import Claim, Summary
 from summaries.tests.week_shim import sprint_for_week
 
-from .sprint_helpers import flaggable_sprint, sprint_for
+from .sprint_helpers import flaggable_sprint, separate_work, sprint_for
 
 WEEK = date(2026, 10, 26)
 EARLIER_WEEK = date(2026, 10, 19)
@@ -32,7 +32,7 @@ def make_user(login, first="", last=""):
 
 def make_claim(summary, significance="minor", requirement_ids=(1,), status="verified"):
     return Claim.objects.create(
-        summary=summary, text="Did some work.", category="feature", artifact_ids=[],
+        summary=summary, text="Did some work.", category="feature", artifact_ids=separate_work(),
         requirement_ids=list(requirement_ids), significance=significance, status=status,
     )
 

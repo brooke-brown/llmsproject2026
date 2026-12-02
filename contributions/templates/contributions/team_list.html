@@ -34,7 +34,7 @@
     <p class="contribution-meta">
       <span>{{ contribution.get_category_display }}</span>
       <span>{{ contribution.date|date:"M j, Y" }}</span>
-      {% if contribution.hours is not None %}<span>{{ contribution.hours|floatformat:"-2" }} hour{{ contribution.hours|pluralize }}</span>{% endif %}
+      {% if contribution.hours is not None %}<span>{{ contribution.hours }} hour{{ contribution.hours|pluralize }}</span>{% endif %}
       <span>Confirmed by {{ contribution.confirmation_count }} teammate{{ contribution.confirmation_count|pluralize }}</span>
     </p>
   </article>

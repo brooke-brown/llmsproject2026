@@ -23,6 +23,7 @@ from ingest.models import Artifact
 from summaries.models import Claim, Summary, ValidationRun
 
 from .test_course_overview import enroll, make_user, overview_url, team_url
+from .sprint_helpers import separate_work
 from .test_show_flags import article_containing
 
 Role = Enrollment.Role
@@ -102,7 +103,7 @@ class SprintFlagFixture(TestCase):
                     summary=summary,
                     text=f"Sample {significance} work",
                     category="feature",
-                    artifact_ids=list(artifact_ids),
+                    artifact_ids=list(artifact_ids) or separate_work(),
                     requirement_ids=[1] if tied else [],
                     significance=significance,
                     status=status,
@@ -255,18 +256,22 @@ class WholeSprintTests(SprintFlagFixture):
         self.assertEqual(self.flagged(self.pair, self.sprint1), {})
 
     def test_a_student_who_did_their_work_early_isnt_flagged_for_a_quiet_second_week(self):
-        early = [self.artifact(n, 13, self.ada) for n in (1, 2)]
-        late = self.artifact(3, 22, self.grace)
-        self.give(self.ada, self.pair, self.sprint1, "major", "major", artifact_ids=early)
-        self.give(self.grace, self.pair, self.sprint1, "major", "major", artifact_ids=[late])
+        for number in (1, 2):
+            early = self.artifact(number, 13, self.ada)
+            self.give(self.ada, self.pair, self.sprint1, "major", artifact_ids=[early])
+        for number in (3, 4):
+            late = self.artifact(number, 22, self.grace)
+            self.give(self.grace, self.pair, self.sprint1, "major", artifact_ids=[late])
 
         self.assertEqual(self.flagged(self.pair, self.sprint1), {})
 
     def test_a_student_who_did_their_work_late_isnt_flagged_for_a_quiet_first_week(self):
-        early = self.artifact(1, 13, self.grace)
-        late = [self.artifact(n, 24, self.ada) for n in (2, 3)]
-        self.give(self.ada, self.pair, self.sprint1, "major", "major", artifact_ids=late)
-        self.give(self.grace, self.pair, self.sprint1, "major", "major", artifact_ids=[early])
+        for number in (1, 2):
+            early = self.artifact(number, 13, self.grace)
+            self.give(self.grace, self.pair, self.sprint1, "major", artifact_ids=[early])
+        for number in (3, 4):
+            late = self.artifact(number, 24, self.ada)
+            self.give(self.ada, self.pair, self.sprint1, "major", artifact_ids=[late])
 
         self.assertEqual(self.flagged(self.pair, self.sprint1), {})
 

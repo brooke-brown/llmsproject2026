@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0006_requirements_belong_to_sprints'),
+        ('core', '0007_failedlogin'),
     ]
 
     operations = [

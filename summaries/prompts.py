@@ -31,11 +31,18 @@ exactly as listed. Never cite an ID that isn't in the list.
 - Give each claim a category: feature, bug fix, tests, refactor or review.
 - Set each claim's significance (minor, moderate or major) by what the work accomplishes, \
 not by how many lines changed. A small fix that unblocks the team can be major, and a \
-large reformatting is minor.
+large reformatting is minor:
+  - minor, for example: fixing a typo, renaming variables, adjusting styling or reformatting.
+  - moderate, for example: adding validation to a form, or writing tests for an existing feature.
+  - major, for example: building a feature a requirement asks for, or fixing a bug that \
+blocked the team.
 - Set requirement_ids to the numbers of the requirements this work advances, using only the \
 numbers in the sprint's requirement list. Use an empty list if it advances none.
-- Write each claim as one plain sentence. Group related artifacts into one claim and cite \
-all of them.
+- Write one claim per piece of work, such as one feature, fix, set of tests, refactor or \
+round of reviews, citing every artifact that went into it. Don't split one piece of work \
+into several claims or cite an artifact in more than one claim: each artifact counts once, \
+however many claims cite it.
+- Write each claim as one plain sentence.
 """
 
 MERGE_SYSTEM_PROMPT = """\
@@ -43,7 +50,9 @@ You merge one student's validated claims for one sprint into a single report. Th
 were written for separate parts of the sprint, so some describe the same work.
 
 Rules:
-- Combine claims about the same work into one claim, and keep the rest as they are.
+- Combine claims about the same work into one claim, and keep the rest as they are. Keep \
+one claim per piece of work, such as one feature, fix, set of tests, refactor or round of \
+reviews.
 - Cite only artifact IDs that appear in the claims you are given, copied exactly. Never \
 add, invent or change an ID.
 - Keep every claim's category, significance and requirement_ids sensible for the work it \

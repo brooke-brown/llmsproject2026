@@ -33,92 +33,66 @@
   {% else %}
   <p class="sprint-pick keynote">No sprints yet.{% if can_set_up %} <a href="{% url 'dashboard:project_setup' project.id %}">Set one up</a>.{% endif %}</p>
   {% endif %}
-  <div class="layout">
-    <div>
-      {% if project.ranked_teams %}
-      <h2>Teams</h2>
-      <div class="cards">
-        {% for team in project.ranked_teams %}
-        <article class="card{% if team.flag_rank == 0 %} flag{% elif team.flag_rank == 1 %} warn{% endif %}">
-          <div class="row">
-            <h3><a href="{% url 'dashboard:team' team.id %}{% if project.overview_sprint %}?sprint={{ project.overview_sprint.id }}{% endif %}"><strong>{{ team.name }}</strong></a></h3>
-            {% if team.flag_rank == 0 %}<mark>Flag</mark>{% elif team.flag_rank == 1 %}<mark>Warning</mark>{% elif team.id in retry_team_ids %}<span class="tag none">Incomplete</span>{% elif project.overview_sprint %}{% if team.sprint_status == "ok" %}<span class="tag ok">No flags</span>{% elif team.sprint_status == "in_progress" %}<span class="tag none">In progress</span>{% else %}<span class="tag none new">Not generated</span>{% endif %}{% elif team.has_complete_summary %}<span class="tag ok">No flags</span>{% elif team.latest_sprint %}<span class="tag none">In progress</span>{% else %}<span class="tag none new">Not generated</span>{% endif %}
-            {% if team.has_open_dispute %}<span class="tag dispute">Dispute open{% if team.dispute_sprints %}: {% for sprint in team.dispute_sprints %}{{ sprint.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</span>{% endif %}
-          </div>
-          <ul class="people">
-            {% for membership in team.memberships.all %}
-            <li>{{ membership.user.display_name }}</li>
-            {% empty %}
-            <li>No students on this team yet. {% if can_set_up %}Open the team to add them.{% else %}An instructor needs to add them.{% endif %}</li>
-            {% endfor %}
-          </ul>
-          {% if not team.repos.all %}<p class="missing">No repo yet.</p>{% endif %}
-          <div class="latest">{% if team.latest_sprint %}Latest sprint: {{ team.latest_sprint.name }}{% if team.latest_sprint_note %} ({{ team.latest_sprint_note }}){% endif %}{% else %}No summaries yet{% endif %}</div>
-          {% if team.active_run %}<div data-progress-for="{{ team.id }}">{% include "dashboard/_generation_progress.html" with run=team.active_run %}</div>{% endif %}
-          <div class="foot">
-            <form action="{% url 'dashboard:generate_team_summaries' team.id %}" method="post" class="generate-form">
-              {% csrf_token %}
-              <input type="hidden" name="next" value="{{ next }}">
-              {% if not has_github_token %}
-              <p class="keynote">Needs a GitHub token to generate.</p>
-              {% elif project.started_sprints %}
-              <fieldset role="group">
-                <select name="sprint" aria-label="Sprint" required>
-                  {% for sprint in project.started_sprints %}<option value="{{ sprint.id }}"{% if sprint.id == project.default_sprint.id %} selected{% endif %}>{{ sprint.label }}</option>{% endfor %}
-                </select>
-                {% if team.id in generating_team_ids %}<button type="submit" disabled aria-busy="true">Generating…</button>{% else %}<button type="submit">Generate summaries</button>{% endif %}
-              </fieldset>
-              {% else %}
-              <p class="keynote">No sprint has started yet, so there's nothing to generate.{% if can_set_up %} <a href="{% url 'dashboard:project_setup' project.id %}">Add a sprint</a>.{% endif %}</p>
-              {% endif %}
-            </form>
-            {% if team.id in retry_team_ids %}
-            <form action="{% url 'dashboard:retry_failed_summaries' team.id %}" method="post" class="generate-form">
-              {% csrf_token %}
-              <input type="hidden" name="next" value="{{ next }}">
-              <button type="submit" class="secondary"{% if team.id in generating_team_ids %} disabled{% endif %}>Retry failed summaries</button>
-            </form>
-            {% endif %}
-          </div>
-        </article>
-        {% endfor %}
-      </div>
-      {% else %}
-      <p>No teams in this project yet. {% if can_set_up %}Add one below.{% else %}An instructor needs to add teams.{% endif %}</p>
-      {% endif %}
-      {% if can_set_up %}
-      {% include "dashboard/_add_team.html" %}
-      {% endif %}
-    </div>
-
-    <aside class="rail">
-      <h2>Requirements</h2>
-      {% with sprint=project.overview_sprint %}
-      {% if sprint %}
-      <p><small>{{ sprint.label }}</small></p>
-      {% if sprint.requirements.all %}
-      <table>
-        <thead><tr><th scope="col">#</th><th scope="col">Requirement</th></tr></thead>
-        <tbody>
-          {% for requirement in sprint.requirements.all %}
-          <tr><td>{{ requirement.number }}</td><td>{{ requirement.text }}</td></tr>
+  {% if project.all_sprints %}
+  <p class="sprint-links">Sprint pages, with their requirements:
+    {% for sprint in project.all_sprints %}<a href="{% url 'dashboard:sprint' sprint.id %}">{{ sprint.name }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+  <div>
+    {% if project.ranked_teams %}
+    <h2>Teams</h2>
+    <div class="cards">
+      {% for team in project.ranked_teams %}
+      <article class="card{% if team.flag_rank == 0 %} flag{% elif team.flag_rank == 1 %} warn{% endif %}">
+        <div class="row">
+          <h3><a href="{% url 'dashboard:team' team.id %}{% if project.overview_sprint %}?sprint={{ project.overview_sprint.id }}{% endif %}"><strong>{{ team.name }}</strong></a></h3>
+          {% if team.flag_rank == 0 %}<mark>Flag</mark>{% elif team.flag_rank == 1 %}<mark>Warning</mark>{% elif team.id in retry_team_ids %}<span class="tag none">Incomplete</span>{% elif project.overview_sprint %}{% if team.sprint_status == "ok" %}<span class="tag ok">No flags</span>{% elif team.sprint_status == "in_progress" %}<span class="tag none">In progress</span>{% else %}<span class="tag none new">Not generated</span>{% endif %}{% elif team.has_complete_summary %}<span class="tag ok">No flags</span>{% elif team.latest_sprint %}<span class="tag none">In progress</span>{% else %}<span class="tag none new">Not generated</span>{% endif %}
+          {% if team.has_open_dispute %}<span class="tag dispute">Dispute open{% if team.dispute_sprints %}: {% for sprint in team.dispute_sprints %}{{ sprint.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</span>{% endif %}
+        </div>
+        <ul class="people">
+          {% for membership in team.memberships.all %}
+          <li>{{ membership.user.display_name }}</li>
+          {% empty %}
+          <li>No students on this team yet. {% if can_set_up %}Open the team to add them.{% else %}An instructor needs to add them.{% endif %}</li>
           {% endfor %}
-        </tbody>
-      </table>
-      {% else %}
-      <p>No requirements for {{ sprint.name }} yet.{% if not can_set_up %} An instructor can add them.{% endif %}</p>
-      {% endif %}
-      {% if can_set_up %}
-      <p class="rail-action"><a href="{% url 'dashboard:sprint' sprint.id %}">{% if sprint.requirements.all %}Edit requirements{% else %}Add requirements{% endif %}</a></p>
-      {% endif %}
-      {% else %}
-      <p>No sprint has started yet, so there are no requirements to show.{% if not can_set_up %} An instructor sets up sprints and their requirements.{% endif %}</p>
-      {% if can_set_up %}
-      <p class="rail-action"><a href="{% url 'dashboard:project_setup' project.id %}">Set up sprints</a></p>
-      {% endif %}
-      {% endif %}
-      {% endwith %}
-    </aside>
+        </ul>
+        {% if not team.repos.all %}<p class="missing">No repo yet.</p>{% endif %}
+        <div class="latest">{% if team.latest_sprint %}Latest sprint: {{ team.latest_sprint.name }}{% if team.latest_sprint_note %} ({{ team.latest_sprint_note }}){% endif %}{% else %}No summaries yet{% endif %}</div>
+        {% if team.active_run %}<div data-progress-for="{{ team.id }}">{% include "dashboard/_generation_progress.html" with run=team.active_run %}</div>{% endif %}
+        <div class="foot">
+          <form action="{% url 'dashboard:generate_team_summaries' team.id %}" method="post" class="generate-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next }}">
+            {% if not has_github_token %}
+            <p class="keynote">Needs a GitHub token to generate.</p>
+            {% elif project.started_sprints %}
+            <fieldset role="group">
+              <select name="sprint" aria-label="Sprint" required>
+                {% for sprint in project.started_sprints %}<option value="{{ sprint.id }}"{% if sprint.id == project.default_sprint.id %} selected{% endif %}>{{ sprint.label }}</option>{% endfor %}
+              </select>
+              {% if team.id in generating_team_ids %}<button type="submit" disabled aria-busy="true">Generating…</button>{% else %}<button type="submit">Generate summaries</button>{% endif %}
+            </fieldset>
+            {% else %}
+            <p class="keynote">No sprint has started yet, so there's nothing to generate.{% if can_set_up %} <a href="{% url 'dashboard:project_setup' project.id %}">Add a sprint</a>.{% endif %}</p>
+            {% endif %}
+          </form>
+          {% if team.id in retry_team_ids %}
+          <form action="{% url 'dashboard:retry_failed_summaries' team.id %}" method="post" class="generate-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next }}">
+            <button type="submit" class="secondary"{% if team.id in generating_team_ids %} disabled{% endif %}>Retry failed summaries</button>
+          </form>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p>No teams in this project yet. {% if can_set_up %}Add one below.{% else %}An instructor needs to add teams.{% endif %}</p>
+    {% endif %}
+    {% if can_set_up %}
+    {% include "dashboard/_add_team.html" %}
+    {% endif %}
   </div>
 </section>
 {% empty %}

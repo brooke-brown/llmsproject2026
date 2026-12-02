@@ -63,8 +63,12 @@
       {% csrf_token %}
       <label>Full name <input type="text" name="full_name" value="{{ membership.user.get_full_name }}" maxlength="301" required autofocus></label>
       <p class="keynote">GitHub username: <code>{{ membership.user.github_login }}</code>{% if membership.user.username != membership.user.github_login %}. Logs in with the username <code>{{ membership.user.username }}</code>, so share that one.{% endif %}</p>
-      <label>Temporary password (optional) <input type="password" name="temporary_password" autocomplete="new-password"></label>
-      <p class="keynote">{{ membership.user.display_name }} {% if membership.user.has_set_own_password %}has logged in and set their own password{% else %}hasn't logged in and set their own password yet{% endif %}. Leave this blank to keep their current password. A new one replaces it, and they must change it at their next login.</p>
+      {% if membership.user.has_set_own_password %}
+      <p class="keynote">{{ membership.user.display_name }} has set their own password. Only they can change it. If they forgot it, a site admin can reset it in the admin.</p>
+      {% else %}
+        <label>Temporary password (optional) <input type="password" name="temporary_password" autocomplete="new-password"></label>
+        <p class="keynote">{{ membership.user.display_name }} hasn't logged in and set their own password yet. Leave this blank to keep their current password. A new one replaces it, and they must change it at their next login.</p>
+      {% endif %}
       <p class="form-actions">
         <button type="submit" class="primary">Save</button>
         <a href="{% url 'dashboard:team' team.id %}">Cancel</a>
@@ -143,7 +147,7 @@
   {% elif not legend %}
   <p class="why">No requirement-tied work to compare in {{ sprint.name }}.</p>
   {% else %}
-  <p class="why">Percentages are each student's share of the team's requirement-tied work in {{ sprint.name }} ({{ sprint.start_date|date:"M j" }} – {{ sprint.end_date|date:"M j, Y" }}), weighted by significance. Requirement tags and significance are LLM judgments.{% if in_progress_through %} This sprint's summaries are partial, so these shares may change, and flags don't use them.{% endif %}</p>
+  <p class="why">Percentages are each student's share of the team's requirement-tied work in {{ sprint.name }} ({{ sprint.start_date|date:"M j" }} – {{ sprint.end_date|date:"M j, Y" }}), weighted by significance, with each cited artifact counted once. Requirement tags and significance are LLM judgments.{% if in_progress_through %} This sprint's summaries are partial, so these shares may change, and flags don't use them.{% endif %}</p>
   <div class="pie-wrap">
     <svg class="pie" viewBox="0 0 100 100" role="img" aria-label="Pie chart of each student's share of the team's requirement-tied work">
       {% for membership in legend %}{% if membership.pie %}
