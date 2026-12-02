@@ -41,15 +41,6 @@ if not SECRET_KEY:
         )
     SECRET_KEY = 'django-insecure-local-development-only'
 
-# Encrypts each course's GitHub token at rest (US-59). A Fernet key: see .env.example.
-STRIVE_ENCRYPTION_KEY = os.environ.get('STRIVE_ENCRYPTION_KEY', '').strip()
-
-# Development only: a course with no GitHub token of its own reads GitHub with GITHUB_TOKEN.
-# Off unless set to a true value, so a real course's repos are only read with its own token.
-STRIVE_ALLOW_SERVER_GITHUB_TOKEN = (
-    os.environ.get('STRIVE_ALLOW_SERVER_GITHUB_TOKEN', '').strip().lower() in {'1', 'true', 'yes', 'on'}
-)
-
 
 # Application definition
 

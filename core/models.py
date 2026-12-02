@@ -56,31 +56,6 @@ class Course(models.Model):
         return self.name
 
 
-class CourseSettings(models.Model):
-    """A course's own settings. Today, only the GitHub token its repos are read with (US-59).
-
-    The token is stored encrypted (see `core.tokens`) and never shown again: pages show only its
-    last 4 characters, who set it and when. One token per course, whoever saved it last.
-    """
-
-    course = models.OneToOneField(Course, on_delete=models.CASCADE, related_name="settings")
-    github_token_encrypted = models.TextField(blank=True)
-    github_token_last4 = models.CharField(max_length=4, blank=True)
-    # The GitHub account the token belongs to, as GitHub reported when it was saved.
-    github_token_login = models.CharField(max_length=39, blank=True)
-    # Kept if they leave the course, so the page still says whose token it is.
-    github_token_set_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
-    )
-    github_token_set_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        verbose_name_plural = "course settings"
-
-    def __str__(self):
-        return f"Settings for {self.course}"
-
-
 class Enrollment(models.Model):
     class Role(models.TextChoices):
         INSTRUCTOR = "instructor", "Instructor"

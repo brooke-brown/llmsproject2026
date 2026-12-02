@@ -23,7 +23,6 @@ from dashboard import services
 from ingest.models import Artifact
 from ingest.tests.test_ingest_commits import FakeGitHubRepo, fake_commit, sha
 from ingest.tests.test_ingest_prs_issues import fake_issue, fake_pull
-from core.tests.github_token_helpers import uses_server_token
 
 from .test_course_overview import make_user
 
@@ -107,7 +106,6 @@ class WatchedGitHubRepo(FakeGitHubRepo):
         return super().get_issues(**kwargs)
 
 
-@uses_server_token
 class RunLockTestCase(TransactionTestCase):
     def setUp(self):
         clock = mock.patch("django.utils.timezone.now", return_value=NOW)
