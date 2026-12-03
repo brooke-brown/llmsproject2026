@@ -1,16 +1,19 @@
 {# Styles for the documentation pages only, on top of base.html's. #}
 <style>
-  .docs-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; align-items: start; }
-  .docs-nav { position: sticky; top: 16px; font-size: 14px; }
-  .docs-nav h2 { margin: 18px 0 6px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
-  .docs-nav h2:first-of-type { margin-top: 0; }
-  .docs-nav ul { margin: 0; padding: 0; list-style: none; }
-  .docs-nav li { margin: 0; padding: 0; list-style: none; }
-  .docs-nav a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--muted); }
-  .docs-nav a:hover { background: var(--panel2); color: var(--ink); text-decoration: none; }
-  .docs-nav a[aria-current="page"] { background: var(--panel2); color: var(--ink); font-weight: 600; }
-  .docs-nav .docs-home { margin-bottom: 14px; }
-  .doc { max-width: 720px; line-height: 1.6; }
+  .docs-layout { max-width: 720px; }
+  /* The progress track sits in the page's flow above the guide, so it never covers its text.
+     Pico lays every <nav> out as a row and pulls its links outward with negative margins;
+     each of those is reset here. */
+  .docs-progress { display: block; margin: 0 0 28px; }
+  .docs-progress ol { position: relative; display: flex; justify-content: space-between; align-items: center; margin: 0; padding: 0; list-style: none; }
+  .docs-progress ol::before { content: ""; position: absolute; top: 50%; left: 13px; right: 13px; height: 2px; margin-top: -1px; background: var(--line); }
+  .docs-progress li { position: relative; margin: 0; padding: 0; list-style: none; }
+  .docs-progress a { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin: 0; padding: 0; border-radius: 50%; }
+  .docs-progress a::after { content: ""; width: 12px; height: 12px; border: 2px solid var(--muted); border-radius: 50%; background: var(--bg); transition: border-color .15s ease, background .15s ease, transform .15s ease; }
+  .docs-progress a:is(:hover, :focus-visible)::after { border-color: var(--accent); transform: scale(1.15); }
+  .docs-progress a[aria-current="page"]::after { border-color: var(--accent); background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); transform: scale(1.25); }
+  .docs-progress-caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+  .doc { line-height: 1.6; }
   .doc h1 { margin-bottom: 6px; }
   .doc .lede { margin: 0 0 24px; color: var(--muted); font-size: 16px; }
   .doc h2 { margin: 32px 0 10px; font-size: 19px; }
@@ -29,8 +32,4 @@
   .docs-index article.card { gap: 4px; }
   .docs-index article.card h3 { margin: 0; font-size: 16px; }
   .docs-index article.card p { margin: 0; color: var(--muted); font-size: 14px; }
-  @media (max-width: 760px) {
-    .docs-layout { grid-template-columns: 1fr; gap: 12px; }
-    .docs-nav { position: static; }
-  }
 </style>
