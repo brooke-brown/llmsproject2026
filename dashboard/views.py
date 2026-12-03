@@ -57,13 +57,16 @@ def docs(request, slug=None):
     guide = docs_guides.GUIDES.get(slug)
     if guide is None:
         raise Http404("No such guide.")
+    position = next(i for i, (_, item) in enumerate(docs_guides.ORDER, start=1) if item.slug == slug)
     return render(
         request,
         "dashboard/docs_page.html",
         {
             "guide": guide,
             "guide_template": f"dashboard/docs/{slug}.html",
-            "sections": docs_guides.SECTIONS,
+            "order": docs_guides.ORDER,
+            "position": position,
+            "section": docs_guides.ORDER[position - 1][0],
         },
     )
 

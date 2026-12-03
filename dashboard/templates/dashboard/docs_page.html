@@ -8,16 +8,17 @@
 
 {% block content %}
 <div class="docs-layout">
-  <nav class="docs-nav" aria-label="Guides">
-    <p class="docs-home"><a href="{% url 'dashboard:docs' %}">All guides</a></p>
-    {% for heading, guides in sections %}
-    <h2>{{ heading }}</h2>
-    <ul>
-      {% for item in guides %}
-      <li><a href="{% url 'dashboard:docs_page' item.slug %}"{% if item.slug == guide.slug %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
+  {# One dot per guide, in reading order; the one being read is orange. #}
+  <nav class="docs-progress" aria-label="Guides">
+    <ol>
+      {% for heading, item in order %}
+      <li><a href="{% url 'dashboard:docs_page' item.slug %}" title="{{ item.title }} ({{ heading }})"{% if item.slug == guide.slug %} aria-current="page"{% endif %}><span class="visually-hidden">{{ item.title }}</span></a></li>
       {% endfor %}
-    </ul>
-    {% endfor %}
+    </ol>
+    <p class="docs-progress-caption">
+      <span>Guide {{ position }} of {{ order|length }} · {{ section }}</span>
+      <a href="{% url 'dashboard:docs' %}">All guides</a>
+    </p>
   </nav>
   <article class="doc">
     <h1>{{ guide.title }}</h1>

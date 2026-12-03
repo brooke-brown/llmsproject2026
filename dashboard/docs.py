@@ -48,3 +48,6 @@ SECTIONS = (
 )
 
 GUIDES = {guide.slug: guide for _, guides in SECTIONS for guide in guides}
+
+# Every guide in reading order, with its section's heading: the dots of a guide page's progress track.
+ORDER = tuple((heading, guide) for heading, guides in SECTIONS for guide in guides)

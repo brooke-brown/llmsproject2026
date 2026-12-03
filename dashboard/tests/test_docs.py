@@ -110,6 +110,17 @@ class DocsPageTests(DocsFixture):
         # The page being read is marked, not linked as if it were elsewhere.
         self.assertRegex(html, rf'href="{re.escape(docs_url("create-a-team"))}"[^>]*aria-current="page"')
 
+    def test_the_progress_track_has_a_dot_per_guide_in_order_with_only_the_current_one_marked(self):
+        from dashboard.docs import ORDER
+
+        html = main_html(self.get(self.student, docs_url("create-a-team")))
+        track = re.search(r'<nav class="docs-progress".*?</nav>', html, re.S).group(0)
+        slugs = re.findall(re.escape(docs_url()) + r'([a-z-]+)/"', track)
+        self.assertEqual(slugs, [guide.slug for _, guide in ORDER])
+        self.assertEqual(track.count('aria-current="page"'), 1)
+        position = slugs.index("create-a-team") + 1
+        self.assertIn(f"Guide {position} of {len(ORDER)} · Instructors and TAs", track)
+
     def test_an_unknown_guide_is_not_found(self):
         self.assertEqual(self.get(self.student, docs_url("no-such-guide")).status_code, 404)
 
