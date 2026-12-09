@@ -1,0 +1,40 @@
+# T-28 (#210): STRIVE on Render. See "Deploying" in the README.
+# Create it from the Render dashboard with New → Blueprint, picking this repo.
+services:
+  - type: web
+    name: strive
+    runtime: python
+    # A persistent disk needs a paid plan. SQLite also means one instance, so no autoscaling.
+    plan: starter
+    region: ohio
+    branch: main
+    # Python's version comes from .python-version.
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    # Migrations run at start, not in a pre-deploy command, because the disk holding the
+    # database is only mounted while the service runs. Generate summaries runs inside the web
+    # request and can take many minutes. Threaded workers let other pages load meanwhile, and
+    # gunicorn's timeout doesn't cut off a long request in a threaded worker: it only restarts a
+    # worker that stops responding altogether.
+    startCommand: >-
+      python manage.py migrate --noinput &&
+      gunicorn strive.wsgi --bind 0.0.0.0:$PORT --workers 2 --threads 4
+    disk:
+      name: strive-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: STRIVE_DATABASE_PATH
+        value: /var/data/db.sqlite3
+      - key: DJANGO_HTTPS
+        value: "1"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: LLM_MODEL
+        value: claude-opus-5-5
+      # Entered in the dashboard when the Blueprint is created, never committed.
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: SEED_PASSWORD
+        sync: false

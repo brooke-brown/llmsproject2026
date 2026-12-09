@@ -5,3 +5,5 @@ anthropic>=2.3,<3
 PyGithub>=2.10,<3
 requests>=2.32,<3
 pypdf>=6.21,<7
+gunicorn>=27,<28
+whitenoise>=6.12,<7

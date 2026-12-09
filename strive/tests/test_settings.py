@@ -17,10 +17,22 @@ SERVER = ["manage.py", "runserver"]
 TESTS = ["manage.py", "test"]
 
 
+# Every variable settings.py reads, so the machine running the tests can't leak one in.
+SETTINGS_VARIABLES = (
+    "DJANGO_DEBUG",
+    "DJANGO_ALLOWED_HOSTS",
+    "DJANGO_SECRET_KEY",
+    "DJANGO_HTTPS",
+    "STRIVE_DATABASE_PATH",
+    "LOGIN_TRUSTED_PROXIES",
+    "RENDER_EXTERNAL_HOSTNAME",
+)
+
+
 def load_settings(env=None, argv=SERVER):
-    """Run settings.py with only `env` set for the three variables, and `argv` as the command."""
+    """Run settings.py with only `env` set for its variables, and `argv` as the command."""
     env = env or {}
-    names = ("DJANGO_DEBUG", "DJANGO_ALLOWED_HOSTS", "DJANGO_SECRET_KEY")
+    names = SETTINGS_VARIABLES
     with mock.patch.dict(os.environ, env), mock.patch("sys.argv", argv):
         for name in names:
             if name not in env:
