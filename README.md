@@ -11,6 +11,7 @@ STRIVE pulls a student team's GitHub activity, has an LLM write a weekly summary
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
 - [Environment variables](#environment-variables)
+- [Deploying](#deploying)
 - [Using STRIVE](#using-strive)
 - [Validation](#validation)
 - [Flags](#flags)
@@ -134,6 +135,11 @@ Documented in [`.env.example`](.env.example). Keep real values in `.env`, which 
 | `DJANGO_DEBUG` | Local development | Debug is off unless this is `1`, `true`, `yes` or `on`. Set it to `1` in your local `.env`; never in a deployment |
 | `DJANGO_ALLOWED_HOSTS` | Deployments | Comma-separated host names, such as `strive.example.edu`. Empty when unset, which is fine for `runserver` with debug on |
 | `DJANGO_SECRET_KEY` | Deployments | With debug off, the app refuses to start without it. With debug on, and in the test suite, it falls back to an insecure development key |
+| `DJANGO_HTTPS` | Deployments | Set to `1` behind a proxy that ends HTTPS, such as Render's. Trusts its `X-Forwarded-Proto` header, sends cookies over HTTPS only, and trusts each allowed host as a form's origin. Leave it unset for `runserver` |
+| `STRIVE_DATABASE_PATH` | Deployments | The SQLite file, such as `/var/data/db.sqlite3` on a persistent disk. Defaults to `db.sqlite3` in the project folder |
+| `LOGIN_TRUSTED_PROXIES` | Deployments | How many proxies sit in front of the app, so the limit on failed logins reads each user's real address. Defaults to `0`. The app refuses to start if it isn't a whole number |
+
+On Render, `RENDER_EXTERNAL_HOSTNAME` (set by Render) is added to the allowed hosts, so `DJANGO_ALLOWED_HOSTS` is only needed for a custom domain.
 
 If you pulled this change into an existing `.env`, add `DJANGO_DEBUG=1` to it, or `runserver` stops with a message asking for `DJANGO_SECRET_KEY`.
 
@@ -161,6 +167,23 @@ To make one, in GitHub's **Settings → Developer settings → Personal access t
 If the token is missing a permission, generating summaries says GitHub didn't accept `GITHUB_TOKEN` and lists these permissions. If a repo is outside its repository access, adding the repo says STRIVE can't read it. The token never appears in either message.
 
 An organization's policy usually makes a fine-grained token expire within a year (366 days by default), so note the date and replace it before then.
+
+## Deploying
+
+STRIVE runs on [Render](https://render.com) from [`render.yaml`](render.yaml): one web service, served by gunicorn with debug off, and a 1 GB persistent disk holding the SQLite database. The disk needs a paid plan, and SQLite means one instance, so leave autoscaling off. Nobody using the site sets a token or key: they live only in Render's environment.
+
+To set it up:
+
+1. In the Render dashboard, click **New → Blueprint** and pick this repo. Render reads `render.yaml` and deploys `main`.
+2. When it asks, enter `GITHUB_TOKEN`, `LLM_API_KEY` and `SEED_PASSWORD`. Render generates `DJANGO_SECRET_KEY`, and sets the rest from `render.yaml`.
+   - The token must be able to read every repo the site will ingest (see [GitHub token](#github-token)).
+   - Anyone who can log in as an instructor or TA can click **Generate summaries**, which spends LLM credits, so set a spending limit on the API key's account.
+3. Every deploy installs the requirements, runs `collectstatic`, then runs `migrate` as the service starts. Migrations run at start rather than before deploy because the disk is only mounted while the service runs.
+4. In the service's **Shell** tab, run `python manage.py createsuperuser` and, if you want the demo course, `python manage.py seed`. Then add courses, people and teams from the site and the admin, as in [Setting up a course](#setting-up-a-course).
+
+Each push to `main` redeploys. A deploy restarts the server, which ends any summaries being generated: that team's run [clears itself](#generating-summaries) after its time limit, or delete it under **Generation runs** in the admin.
+
+Only seed data and our own repos' activity go on the live site, never real classmates' data (see [Student data](#student-data)).
 
 ## Using STRIVE
 
@@ -338,6 +361,7 @@ GenerationRun    → Team: exists only while its summaries are generating
 | [`summaries/`](summaries/) | `Summary`, `Claim`, `ValidationRun`, LLM client, prompts, claim schema, validator, retry loop |
 | [`dashboard/`](dashboard/) | Views, templates, `Flag` and `FlagDispute` models, flag rules, Generate summaries button, instructor setup pages |
 | [`strive/`](strive/) | Django settings and root URLs |
+| [`render.yaml`](render.yaml) | The Render service, disk and environment (see [Deploying](#deploying)) |
 | [`docs/`](docs/) | The [STRIVE pitch](docs/readme-startupSelected.md) |
 | [`directions/`](directions/) | Archive of the startup ideas we considered and didn't pick. Kept for documentation only. |
 
@@ -349,7 +373,7 @@ summaries.services.generate_summary(user: User, team: Team, week_start: date) ->
 dashboard.flags.compute_flags(team: Team) -> list[Flag]
 ```
 
-**Stack:** Python 3.12, Django 6.0, SQLite, PyGithub, the Anthropic SDK with Pydantic structured output, pypdf, and server-rendered templates with Pico.css from a CDN. There's no JavaScript framework and no build step.
+**Stack:** Python 3.12, Django 6.0, SQLite, PyGithub, the Anthropic SDK with Pydantic structured output, pypdf, and server-rendered templates with Pico.css from a CDN. Deployed on Render with gunicorn and whitenoise. There's no JavaScript framework and no build step.
 
 ## Testing
 
@@ -430,7 +454,7 @@ None of this is built yet, except the `FlagDispute` model and [student logins](#
 
 ## Known limits of the alpha
 
-- **SQLite only:** the database is a local SQLite file. Debug, allowed hosts and the secret key come from the environment (see [Environment variables](#environment-variables)).
+- **SQLite only:** the database is one SQLite file, on a persistent disk when [deployed](#deploying), so the site runs as a single instance. Debug, allowed hosts, the secret key and the other deployment settings come from the environment (see [Environment variables](#environment-variables)).
 - **One shared GitHub token:** every repo is read with `GITHUB_TOKEN`, and there's no GitHub OAuth login yet. A fine-grained, read-only token (see [GitHub token](#github-token)) limits what it can do.
 - **Summaries run inside the web request,** because there are no background jobs.
 - **Long diffs are cut:** up to 100,000 characters of a diff are stored and at most 4,000 go into the prompt, or fewer in a busy week. The LLM may judge large changes from only part of the diff.

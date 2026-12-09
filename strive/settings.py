@@ -25,11 +25,27 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Off unless set to a true value: a debug page shows each frame's local variables, which can
 # hold student artifacts and summaries.
-DEBUG = os.environ.get('DJANGO_DEBUG', '').strip().lower() in {'1', 'true', 'yes', 'on'}
+TRUE_VALUES = {'1', 'true', 'yes', 'on'}
+
+DEBUG = os.environ.get('DJANGO_DEBUG', '').strip().lower() in TRUE_VALUES
 
 ALLOWED_HOSTS = [
     host.strip() for host in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(',') if host.strip()
 ]
+# Render sets this to the service's own onrender.com host name (T-28, #210).
+RENDER_EXTERNAL_HOSTNAME = os.environ.get('RENDER_EXTERNAL_HOSTNAME', '').strip()
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
+
+# Set DJANGO_HTTPS=1 when a proxy in front of the app ends HTTPS and forwards plain HTTP, as
+# Render's does. Django then trusts the proxy's X-Forwarded-Proto header, so form posts pass the
+# CSRF origin check, and only sends the session and CSRF cookies over HTTPS. Leave it unset for
+# runserver, which is plain HTTP.
+if os.environ.get('DJANGO_HTTPS', '').strip().lower() in TRUE_VALUES:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    CSRF_TRUSTED_ORIGINS = [f'https://{host}' for host in ALLOWED_HOSTS]
 
 # The development key is only for debug runs and the test suite, which runs with debug off.
 # Anything else refuses to start without a real key.
@@ -61,6 +77,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Serves collectstatic's files, such as the admin's CSS, when debug is off.
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -97,7 +115,8 @@ WSGI_APPLICATION = 'strive.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        # A deployment points this at a persistent disk, so a redeploy keeps the data.
+        'NAME': Path(os.environ.get('STRIVE_DATABASE_PATH', '').strip() or BASE_DIR / 'db.sqlite3'),
         # A run saves its GitHub pull in one short transaction, after fetching, so other writes
         # wait for it rather than fail: a login, a message, another team's run. Taking the
         # write lock up front means waiting works, since SQLite fails a read that turns into a
@@ -112,11 +131,15 @@ AUTH_USER_MODEL = 'core.User'
 # Failed logins: after LOGIN_MAX_FAILURES for one username from one IP address within
 # LOGIN_FAILURE_WINDOW_MINUTES, that pair is refused for LOGIN_LOCKOUT_MINUTES (core/login_limits.py).
 # Set LOGIN_TRUSTED_PROXIES to the number of reverse proxies in front of the app, so the real client
-# address is read from X-Forwarded-For. Leave it 0 when nothing sits in front.
+# address is read from X-Forwarded-For. Leave it 0 when nothing sits in front. A deployment sets it
+# with the LOGIN_TRUSTED_PROXIES environment variable.
 LOGIN_MAX_FAILURES = 5
 LOGIN_FAILURE_WINDOW_MINUTES = 15
 LOGIN_LOCKOUT_MINUTES = 15
-LOGIN_TRUSTED_PROXIES = 0
+_trusted_proxies = os.environ.get('LOGIN_TRUSTED_PROXIES', '').strip() or '0'
+if not _trusted_proxies.isdigit():
+    raise ImproperlyConfigured('LOGIN_TRUSTED_PROXIES must be a whole number, such as 0 or 1.')
+LOGIN_TRUSTED_PROXIES = int(_trusted_proxies)
 
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard:home'
@@ -161,3 +184,11 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+# Where collectstatic gathers every app's static files for whitenoise to serve.
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    # Compressed, but not hashed names: hashed names need collectstatic's manifest, which the
+    # test suite and runserver don't have.
+    'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage'},
+}

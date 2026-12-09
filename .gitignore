@@ -17,6 +17,9 @@ coverage.json
 # Uploaded requirements PDFs
 media/
 
+# collectstatic output
+staticfiles/
+
 # Claude Code personal overrides
 .claude/settings.local.json
 

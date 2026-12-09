@@ -20,6 +20,7 @@ Reading `directions/` is blocked in `.claude/settings.json`; leave it that way. 
 - Pico.css from CDN for styling: no JS framework, no build step
 - Config via `.env` (see `.env.example`). Never commit `.env` or secrets.
 - Run: `python manage.py runserver`. Test: `python manage.py test`.
+- Deployed on Render from `render.yaml` (T-28, #210): gunicorn, whitenoise, SQLite on a persistent disk, secrets in Render's environment. One instance only, because of SQLite. See the README's Deploying section.
 
 ## Apps
 
